@@ -367,6 +367,40 @@ impl borsh::BorshDeserialize for UniversalStateInitV1 {
 }
 
 impl UniversalStateInitV1 {
+    /// Flexible generic entry point that creates a new `UniversalStateInitV1`
+    pub fn new<K, V, P>(
+        code: Option<GlobalContractId>,
+        data: impl IntoIterator<Item = (K, V)>,
+        access_keys: impl IntoIterator<Item = P>,
+    ) -> Self
+    where
+        K: Into<Vec<u8>>,
+        V: Into<Vec<u8>>,
+        P: Into<PublicKeyHandle>,
+    {
+        Self::from_parts(
+            code,
+            data.into_iter()
+                .map(|(k, v)| (k.into(), v.into()))
+                .collect::<BTreeMap<Vec<u8>, Vec<u8>>>(),
+            access_keys.into_iter().map(Into::into).collect(),
+        )
+    }
+
+    /// Creates an empty `UniversalStateInitV1` to later be modified with builder methods.
+    pub fn new_clean() -> Self {
+        Self::from_parts(None, BTreeMap::new(), BTreeSet::new())
+    }
+
+    /// A non-generic way for creating `UniversalStateInitV1`
+    pub fn from_parts(
+        code: Option<GlobalContractId>,
+        data: BTreeMap<Vec<u8>, Vec<u8>>,
+        access_keys: BTreeSet<PublicKeyHandle>,
+    ) -> Self {
+        Self { code, data, access_keys }
+    }
+
     /// Sets the global contract the account will run.
     #[inline]
     pub fn with_code(mut self, code: impl Into<GlobalContractId>) -> Self {
@@ -382,11 +416,32 @@ impl UniversalStateInitV1 {
         self
     }
 
+    /// Extends initial storage data entries with provided key/value paris, returning `self` so
+    /// calls can be chained. Later entries overwrite earlier ones with the same key.
+    pub fn with_data<K, V>(mut self, iter: impl IntoIterator<Item = (K, V)>) -> Self
+    where
+        K: Into<Vec<u8>>,
+        V: Into<Vec<u8>>,
+    {
+        self.data.extend(iter.into_iter().map(|(k, v)| (k.into(), v.into())));
+        self
+    }
+
     /// Adds a full-access key. Accepts a `PublicKey` (ML-DSA-65 keys are hashed into their
     /// on-trie handle) or a ready-made [`PublicKeyHandle`].
     #[inline]
     pub fn with_access_key(mut self, key: impl Into<PublicKeyHandle>) -> Self {
         self.access_keys.insert(key.into());
+        self
+    }
+
+    /// Adds full access keys that will be installed on state init. Accepts anythign convertible
+    /// into a [`PublicKeyHandle`] (e.g. `PublicKey` or a ready-made handle).
+    pub fn with_keys<P>(mut self, iter: impl IntoIterator<Item = P>) -> Self
+    where
+        P: Into<PublicKeyHandle>,
+    {
+        self.access_keys.extend(iter.into_iter().map(Into::into));
         self
     }
 }
