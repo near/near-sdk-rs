@@ -446,6 +446,20 @@ pub fn derive_near_schema(#[allow(unused)] input: TokenStream) -> TokenStream {
         let mut input = derive_input.clone();
         input.attrs = args.attrs;
 
+        // <unspecified> or #[abi(json)]
+        let json_schema = json_schema || !borsh_schema;
+
+        // The schema copy must only keep attributes that the requested schema
+        // derives understand. `#[abi(borsh)]` plus a `#[serde(...)]` field, or
+        // `#[abi(json)]` plus a `#[borsh(skip)]` field, otherwise fails with
+        // `cannot find attribute` because the other family's derive is absent.
+        // `args.attrs` only holds what `forward_attrs` lists on `DeriveNearSchema`.
+        input.attrs.retain(|attr| {
+            (json_schema
+                && ["serde", "schemars", "validate"].iter().any(|&path| attr.path().is_ident(path)))
+                || (borsh_schema && attr.path().is_ident("borsh_skip"))
+        });
+
         let is_enum = matches!(&input.data, syn::Data::Enum(_));
         if is_enum {
             // Data-carrying variants with explicit discriminants need a representation
@@ -477,9 +491,11 @@ pub fn derive_near_schema(#[allow(unused)] input: TokenStream) -> TokenStream {
 
         let strip_unknown_attr = |attrs: &mut Vec<syn::Attribute>| {
             attrs.retain(|attr| {
-                ["serde", "schemars", "validate", "borsh"]
-                    .iter()
-                    .any(|&path| attr.path().is_ident(path))
+                (json_schema
+                    && ["serde", "schemars", "validate"]
+                        .iter()
+                        .any(|&path| attr.path().is_ident(path)))
+                    || (borsh_schema && attr.path().is_ident("borsh"))
             });
         };
 
@@ -514,9 +530,6 @@ pub fn derive_near_schema(#[allow(unused)] input: TokenStream) -> TokenStream {
             } else {
                 quote! {::near_sdk}
             };
-
-        // <unspecified> or #[abi(json)]
-        let json_schema = json_schema || !borsh_schema;
 
         let derive = get_schema_derive(json_schema, borsh_schema, near_sdk_crate.clone(), true);
 
