@@ -9,4 +9,5 @@ ignore = [
     "RUSTSEC-2026-0391", # `zstd` < 0.14.3, `unit-testing` feature only, used in `near-primitives` for unrelated to near-sdk-rs `State*` structs
     "RUSTSEC-2026-0398", # `zstd-safe` < 8.2.0, same as RUSTSEC-2026-0391
     "RUSTSEC-2026-0403", # `zstd-safe` < 8.2.0, same as RUSTSEC-2026-0391
+    "RUSTSEC-2026-0620", # `curve25519-dalek` audit error in x86_64 AVX-512 backend. This issue reaches us through `near-primitives` only, so contracts are safe.
 ]
