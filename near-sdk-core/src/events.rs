@@ -34,7 +34,8 @@ impl<T: serde::Serialize> serde::Serialize for Nep297Event<'_, T> {
             standard: &'a str,
             version: &'a str,
             event: &'a str,
-            data: &'a T,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            data: Option<&'a T>,
         }
 
         #[derive(serde::Serialize)]
@@ -47,24 +48,35 @@ impl<T: serde::Serialize> serde::Serialize for Nep297Event<'_, T> {
         }
 
         let data = self.data_raw();
-        match self.data {
-            Nep297EventData::Auto(_) if shape::has_event_key(data) => {
-                TaggedEvent { standard: self.standard(), version: self.version(), data }
-                    .serialize(serializer)
-            }
-            Nep297EventData::Auto(_) | Nep297EventData::Plain(_) => PlainEvent {
+        let payload_shape = shape::payload_shape(data);
+        let is_auto = matches!(&self.data, Nep297EventData::Auto(_));
+        if is_auto && payload_shape == shape::PayloadShape::Tagged {
+            TaggedEvent { standard: self.standard(), version: self.version(), data }
+                .serialize(serializer)
+        } else {
+            PlainEvent {
                 standard: self.standard(),
                 version: self.version(),
                 event: self.event(),
-                data,
+                data: (payload_shape != shape::PayloadShape::Unit).then_some(data),
             }
-            .serialize(serializer),
+            .serialize(serializer)
         }
     }
 }
 
 impl<'a, T> Nep297Event<'a, T> {
     /// Constructs a new NEP-297 wrapper from the provided metadata and payload.
+    ///
+    /// Payloads that serialize as a struct with top-level fields `event` and optionally `data` are
+    /// flattened beside `standard` and `version`. This includes `#[near(event_json)]` enums and
+    /// enums using `#[serde(tag = "event", content = "data")]`. All other payloads, including maps,
+    /// are nested under `data` and use the constructor's `event`; `()` and unit structs omit
+    /// `data`.
+    ///
+    /// The payload shape is determined from the serialized value at runtime. For example, an
+    /// `Option` `event` field skipped with `skip_serializing_if` does not count as an emitted field.
+    /// Use [`Self::new_with_data`] to always nest non-unit payloads under `data`.
     pub fn new<S, V, E>(standard: S, version: V, event: E, data: &'a T) -> Self
     where
         S: Into<Cow<'a, str>>,
@@ -79,7 +91,8 @@ impl<'a, T> Nep297Event<'a, T> {
         }
     }
 
-    /// Constructs a NEP-297 wrapper that always serializes the payload under `data`.
+    /// Constructs a NEP-297 wrapper that serializes the payload under `data`, except that `()` and
+    /// unit structs omit the `data` field.
     pub fn new_with_data<S, V, E>(standard: S, version: V, event: E, data: &'a T) -> Self
     where
         S: Into<Cow<'a, str>>,

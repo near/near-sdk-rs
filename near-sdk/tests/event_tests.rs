@@ -83,6 +83,41 @@ fn test_plain_struct_payload_preserves_large_integers() {
 }
 
 #[test]
+fn test_externally_tagged_enum_with_event_field_is_nested() {
+    #[derive(Serialize)]
+    #[serde(crate = "near_sdk::serde")]
+    enum Event {
+        Minted { event: String, amount: u64 },
+    }
+
+    let payload = Event::Minted { event: "burned".to_owned(), amount: 5 };
+    let event = Nep297Event::new("nep999", "1.0.0", "minted", &payload);
+
+    assert_eq!(
+        event.to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"minted","data":{"Minted":{"event":"burned","amount":5}}}"#
+    );
+}
+
+#[test]
+fn test_map_payload_with_envelope_keys_is_nested() {
+    use std::collections::BTreeMap;
+
+    let payload = BTreeMap::from([
+        ("event", serde_json::json!("burned")),
+        ("data", serde_json::json!({ "amount": 5 })),
+        ("standard", serde_json::json!("other")),
+        ("version", serde_json::json!("9.0.0")),
+    ]);
+    let event = Nep297Event::new("nep999", "1.0.0", "minted", &payload);
+
+    assert_eq!(
+        event.to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"minted","data":{"data":{"amount":5},"event":"burned","standard":"other","version":"9.0.0"}}"#
+    );
+}
+
+#[test]
 fn test_payload_starting_with_event_keeps_tagged_shape() {
     #[derive(Serialize)]
     #[serde(crate = "near_sdk::serde")]
@@ -180,11 +215,41 @@ fn test_shape_probe_does_not_serialize_field_values() {
 }
 
 #[test]
-fn test_non_map_payloads_are_nested_under_data() {
+fn test_unit_payloads_omit_data_and_other_payloads_are_nested() {
     let unit = Nep297Event::new("nep999", "1.0.0", "paused", &());
     assert_eq!(
         unit.to_event_log(),
-        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"paused","data":null}"#
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"paused"}"#
+    );
+
+    #[derive(Serialize)]
+    #[serde(crate = "near_sdk::serde")]
+    struct UnitStruct;
+
+    let unit_struct = Nep297Event::new("nep999", "1.0.0", "paused", &UnitStruct);
+    assert_eq!(
+        unit_struct.to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"paused"}"#
+    );
+
+    let unit_with_data = Nep297Event::new_with_data("nep999", "1.0.0", "paused", &());
+    assert_eq!(
+        unit_with_data.to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"paused"}"#
+    );
+
+    let unit_struct_with_data =
+        Nep297Event::new_with_data("nep999", "1.0.0", "paused", &UnitStruct);
+    assert_eq!(
+        unit_struct_with_data.to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"paused"}"#
+    );
+
+    let none: Option<u64> = None;
+    let none_payload = Nep297Event::new("nep999", "1.0.0", "minted", &none);
+    assert_eq!(
+        none_payload.to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"minted","data":null}"#
     );
 
     let amounts = vec![1u64, 2, 3];
