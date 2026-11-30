@@ -55,24 +55,20 @@ pub(crate) unsafe fn read_register_fixed<const N: usize>(register_id: u64) -> [u
 }
 
 pub fn abort() -> ! {
-    #[cfg(target_arch = "wasm32")]
-    {
-        //* This was stabilized recently (~ >1.51), so ignore warnings but don't enforce higher msrv
-        #[allow(unused_unsafe)]
-        unsafe {
-            core::arch::wasm32::unreachable()
+    cfg_select! {
+        target_arch = "wasm32" => {
+            //* This was stabilized recently (~ >1.51), so ignore warnings but don't enforce higher msrv
+            #[allow(unused_unsafe)]
+            unsafe {
+                core::arch::wasm32::unreachable()
+            }
         }
-    }
-    #[cfg(all(not(target_arch = "wasm32"), feature = "__near-sdk-unit-testing", not(doctest)))]
-    {
-        unsafe { sys::panic() }
-    }
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        any(not(feature = "__near-sdk-unit-testing"), doctest)
-    ))]
-    {
-        panic!()
+        all(feature = "__near-sdk-unit-testing", not(doctest)) => {
+            unsafe { sys::panic() }
+        }
+        _ => {
+            panic!()
+        }
     }
 }
 
