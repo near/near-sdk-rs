@@ -88,7 +88,10 @@ macro_rules! impl_fungible_token_storage {
             }
 
             #[payable]
-            fn storage_withdraw(&mut self, amount: Option<U128>) -> StorageBalance {
+            fn storage_withdraw(
+                &mut self,
+                amount: Option<near_sdk::NearToken>,
+            ) -> StorageBalance {
                 self.$token.storage_withdraw(amount)
             }
 
@@ -112,4 +115,36 @@ macro_rules! impl_fungible_token_storage {
             }
         }
     };
+}
+
+#[cfg(test)]
+#[allow(deprecated)]
+mod tests {
+    use crate::fungible_token::FungibleToken;
+    use near_sdk::test_utils::{VMContextBuilder, accounts};
+    use near_sdk::{AccountId, NearToken, PanicOnDefault, near, testing_env};
+
+    #[near(contract_state)]
+    #[derive(PanicOnDefault)]
+    struct Contract {
+        token: FungibleToken,
+    }
+
+    crate::impl_fungible_token_storage!(Contract, token);
+
+    #[test]
+    fn storage_macro_implements_storage_management() {
+        let mut context = VMContextBuilder::new();
+        testing_env!(context.predecessor_account_id(accounts(1)).build());
+        let mut contract = Contract { token: FungibleToken::new(b"t".to_vec()) };
+
+        let min = contract.storage_balance_bounds().min;
+        testing_env!(context.attached_deposit(min).build());
+        contract.storage_deposit(None, None);
+
+        testing_env!(context.attached_deposit(NearToken::from_yoctonear(1)).build());
+        let balance = contract.storage_withdraw(Some(NearToken::from_yoctonear(0)));
+        assert_eq!(balance.total, min);
+        assert_eq!(balance.available, NearToken::from_yoctonear(0));
+    }
 }
