@@ -9,6 +9,8 @@ use near_global_contracts::{
     GlobalContractId, PublicKeyHandle, RawStateInit, StateInit, StateInitV1, UniversalStateInit,
     UniversalStateInitV1,
 };
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 
 fn schema_v1<T: schemars_v1::JsonSchema>() -> Value {
@@ -223,4 +225,156 @@ fn assert_base64_map(schema: &Value) {
         schema["additionalProperties"],
         json!({"type": "string", "contentEncoding": "base64"})
     );
+}
+
+/// Every schema is a valid JSON Schema 2020-12 document, so off-the-shelf tooling accepts it.
+#[test]
+fn schemas_are_valid_json_schema() {
+    for (name, schema) in [
+        ("GlobalContractId", schema_v1::<GlobalContractId>()),
+        ("StateInit", schema_v1::<StateInit>()),
+        ("StateInitV1", schema_v1::<StateInitV1>()),
+        ("RawStateInit", schema_v1::<RawStateInit>()),
+        ("UniversalStateInit", schema_v1::<UniversalStateInit>()),
+        ("UniversalStateInitV1", schema_v1::<UniversalStateInitV1>()),
+        ("PublicKeyHandle", schema_v1::<PublicKeyHandle>()),
+    ] {
+        if let Err(error) = jsonschema::draft202012::meta::validate(&schema) {
+            panic!("{name}: not a valid 2020-12 schema: {error}\n{schema:#}");
+        }
+        // Compiling also resolves every `$ref`.
+        if let Err(error) = jsonschema::draft202012::new(&schema) {
+            panic!("{name}: schema does not compile: {error}\n{schema:#}");
+        }
+    }
+}
+
+/// Validates `instance` against the 1.x schema of `T`, returning the error messages.
+fn errors<T: schemars_v1::JsonSchema>(instance: &Value) -> Vec<String> {
+    let validator = jsonschema::draft202012::new(&schema_v1::<T>()).unwrap();
+    validator.iter_errors(instance).map(|error| error.to_string()).collect()
+}
+
+#[track_caller]
+fn assert_valid<T: schemars_v1::JsonSchema>(instance: &Value) {
+    let errors = errors::<T>(instance);
+    assert!(errors.is_empty(), "{instance} should match the schema: {errors:#?}");
+}
+
+#[track_caller]
+fn assert_invalid<T: schemars_v1::JsonSchema>(instance: &Value) {
+    assert!(!errors::<T>(instance).is_empty(), "{instance} should not match the schema");
+}
+
+/// What serde writes for real values, minimal and fully populated, matches the schemas.
+#[test]
+fn serialized_values_match_schemas() {
+    fn to_json(value: impl serde::Serialize) -> Value {
+        serde_json::to_value(value).unwrap()
+    }
+
+    let by_hash = GlobalContractId::CodeHash([0x22; 32]);
+    let by_account = GlobalContractId::AccountId("code.near".parse().unwrap());
+    assert_valid::<GlobalContractId>(&to_json(&by_hash));
+    assert_valid::<GlobalContractId>(&to_json(&by_account));
+
+    for v1 in [
+        StateInitV1::code(by_hash.clone()),
+        StateInitV1::code(by_account.clone())
+            .with_data_entry(b"k", b"v")
+            .with_data_entry([0xff], Vec::new()),
+    ] {
+        assert_valid::<StateInitV1>(&to_json(&v1));
+        assert_valid::<StateInit>(&to_json(StateInit::from(v1)));
+    }
+
+    assert_valid::<RawStateInit>(&to_json(RawStateInit::from(vec![])));
+    assert_valid::<RawStateInit>(&to_json(RawStateInit::from(vec![0, 1, 0xfe, 0xff])));
+
+    for v1 in [
+        UniversalStateInitV1::default(),
+        UniversalStateInitV1::default().with_access_key(PublicKeyHandle::ED25519([0x11; 32])),
+        UniversalStateInitV1::default()
+            .with_code(by_account)
+            .with_data_entry([0xff, 0x00], [0x00, 0xfe])
+            .with_access_key(PublicKeyHandle::ED25519([0x11; 32]))
+            .with_access_key(PublicKeyHandle::MLDSA65Hash([0x33; 32])),
+    ] {
+        assert_valid::<UniversalStateInitV1>(&to_json(&v1));
+        assert_valid::<UniversalStateInit>(&to_json(UniversalStateInit::from(v1)));
+    }
+}
+
+/// The schemas reject values serde would reject, so they are not trivially permissive.
+#[test]
+fn schemas_reject_malformed_values() {
+    let hash = "3xRDxw7TAJvhNHLzJUt6NBXchKkGbVm6Ja2qqWnZy2ab";
+    let bytes = vec![0u8; 32];
+
+    // Byte array instead of base58, both variants at once, an unknown variant.
+    assert_invalid::<GlobalContractId>(&json!({"hash": bytes}));
+    assert_invalid::<GlobalContractId>(&json!({"hash": hash, "account_id": "code.near"}));
+    assert_invalid::<GlobalContractId>(&json!({"code_hash": hash}));
+    assert_invalid::<GlobalContractId>(&json!(hash));
+
+    // `StateInit` keeps the Rust variant name, `UniversalStateInit` is snake_case.
+    let v1 = json!({"code": {"hash": hash}, "data": {}});
+    assert_valid::<StateInit>(&json!({"V1": v1}));
+    assert_invalid::<StateInit>(&json!({"v1": v1}));
+    assert_invalid::<StateInit>(&json!({"V2": v1}));
+    // `data` has no `serde(default)` here.
+    assert_invalid::<StateInitV1>(&json!({"code": {"hash": hash}}));
+    assert_invalid::<StateInitV1>(&json!({"code": {"hash": hash}, "data": {"AA==": [0]}}));
+
+    assert_valid::<UniversalStateInit>(&json!({"v1": {}}));
+    assert_invalid::<UniversalStateInit>(&json!({"V1": {}}));
+    assert_invalid::<UniversalStateInitV1>(&json!({"access_keys": [bytes]}));
+    assert_invalid::<UniversalStateInitV1>(&json!({"access_keys": "ed25519:abc"}));
+    assert_invalid::<UniversalStateInitV1>(&json!({"code": "code.near"}));
+
+    assert_invalid::<RawStateInit>(&json!([0, 1, 2]));
+}
+
+/// A downstream type deriving the 1.x schema around these types, as a binding generator sees
+/// it: definitions are named after the public types, and none of the private mirrors leak.
+#[test]
+fn downstream_derive() {
+    #[derive(serde::Serialize, schemars_v1::JsonSchema)]
+    #[schemars(crate = "schemars_v1")]
+    struct Deploy {
+        code: GlobalContractId,
+        state_init: StateInit,
+        universal: Option<UniversalStateInit>,
+        raw: RawStateInit,
+    }
+
+    let schema = schema_v1::<Deploy>();
+    jsonschema::draft202012::meta::validate(&schema).unwrap();
+    let defs: BTreeSet<_> =
+        schema["$defs"].as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(
+        defs,
+        BTreeSet::from([
+            "AccountId",
+            "GlobalContractId",
+            "RawStateInit",
+            "StateInit",
+            "StateInitV1",
+            "UniversalStateInit",
+            "UniversalStateInitV1",
+        ]),
+    );
+    assert!(!schema.to_string().contains("mirror"), "{schema:#}");
+
+    let deploy = Deploy {
+        code: GlobalContractId::CodeHash([1; 32]),
+        state_init: StateInitV1::code(GlobalContractId::CodeHash([2; 32])).into(),
+        universal: Some(
+            UniversalStateInitV1::default()
+                .with_access_key(PublicKeyHandle::ED25519([3; 32]))
+                .into(),
+        ),
+        raw: RawStateInit::from(vec![4, 5, 6]),
+    };
+    assert_valid::<Deploy>(&serde_json::to_value(&deploy).unwrap());
 }
