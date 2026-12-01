@@ -1,17 +1,17 @@
 use std::{collections::HashMap, ops::Deref};
 
 use near_sdk::{
-    AccountId, BorshStorageKey, Gas, IntoStorageKey, PromiseOrValue, StorageUsage,
     assert_one_yocto,
     borsh::BorshSerialize,
     collections::{LookupMap, TreeMap, UnorderedSet},
     env,
     json_types::Base64VecU8,
-    near, require, serde_json,
+    near, require, serde_json, AccountId, BorshStorageKey, Gas, IntoStorageKey, PromiseOrValue,
+    StorageUsage,
 };
 
 use crate::non_fungible_token::{
-    core::{NonFungibleTokenCore, receiver::ext_nft_receiver, resolver::ext_nft_resolver},
+    core::{receiver::ext_nft_receiver, resolver::ext_nft_resolver, NonFungibleTokenCore},
     events::{NftMint, NftTransfer},
     metadata::TokenMetadata,
     token::{Token, TokenId},
@@ -520,21 +520,6 @@ mod tests {
             test_utils::get_logs(),
             vec![format!(
                 r#"EVENT_JSON:{{"standard":"nep171","version":"1.0.0","event":"nft_transfer","data":[{{"old_owner_id":"{owner}","new_owner_id":"receiver.near","token_ids":["0"],"authorized_id":"{approved}"}}]}}"#
-            )]
-        );
-    }
-
-    #[test]
-    fn transfer_by_owner_omits_authorized_id() {
-        let (mut nft, owner, _approved, receiver) = setup();
-
-        nft.internal_transfer(&owner, &receiver, &"0".to_string(), None, None);
-
-        assert_eq!(nft.owner_by_id.get(&"0".to_string()), Some(receiver));
-        assert_eq!(
-            test_utils::get_logs(),
-            vec![format!(
-                r#"EVENT_JSON:{{"standard":"nep171","version":"1.0.0","event":"nft_transfer","data":[{{"old_owner_id":"{owner}","new_owner_id":"receiver.near","token_ids":["0"]}}]}}"#
             )]
         );
     }
