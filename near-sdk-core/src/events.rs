@@ -68,11 +68,16 @@ impl<T: serde::Serialize> serde::Serialize for Nep297Event<'_, T> {
 impl<'a, T> Nep297Event<'a, T> {
     /// Constructs a new NEP-297 wrapper from the provided metadata and payload.
     ///
-    /// Payloads that serialize as a struct with top-level fields `event` and optionally `data` are
-    /// flattened beside `standard` and `version`. This includes `#[near(event_json)]` enums and
-    /// enums using `#[serde(tag = "event", content = "data")]`. All other payloads, including maps,
-    /// are nested under `data` and use the constructor's `event`; `()` and unit structs omit
-    /// `data`.
+    /// Payloads whose top-level serialized keys (struct fields or map keys) are exactly `event`
+    /// and optionally `data` are flattened beside `standard` and `version`. This includes
+    /// `#[near(event_json)]` enums, enums using `#[serde(tag = "event", content = "data")]`, maps
+    /// such as `serde_json::json!({"event": ..., "data": ...})`, and structs that flatten such an
+    /// enum with `#[serde(flatten)]`.
+    ///
+    /// All other payload shapes are nested under `data` and use the constructor's `event`,
+    /// including externally tagged enum variants, internally tagged `#[serde(tag = "event")]`
+    /// enums without `content` that serialize additional fields, and structs shaped like
+    /// `{ event, amount }`. `()` and unit structs omit `data`.
     ///
     /// The payload shape is determined from the serialized value at runtime. For example, an
     /// `Option` `event` field skipped with `skip_serializing_if` does not count as an emitted field.

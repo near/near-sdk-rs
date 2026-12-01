@@ -1,4 +1,4 @@
-use serde::ser::{Impossible, SerializeStruct, SerializeStructVariant};
+use serde::ser::{Impossible, SerializeMap, SerializeStruct, SerializeStructVariant};
 use serde::{Serialize, Serializer};
 use std::fmt;
 
@@ -36,11 +36,35 @@ struct Fields {
     has_event: bool,
     has_other: bool,
 }
-struct VariantFields(PayloadShape);
+struct VariantFields;
+
+#[derive(Clone, Copy)]
+enum KeyName {
+    Event,
+    Data,
+    Other,
+}
+
+struct KeySerializer;
+struct OtherCompound;
+
+fn key_name(name: &str) -> KeyName {
+    match name {
+        "event" => KeyName::Event,
+        "data" => KeyName::Data,
+        _ => KeyName::Other,
+    }
+}
 
 macro_rules! scalar {
     ($($method:ident($type:ty)),* $(,)?) => {$(
         fn $method(self, _value: $type) -> Result<PayloadShape, ShapeError> { Ok(PayloadShape::Plain) }
+    )*};
+}
+
+macro_rules! other_key_scalar {
+    ($($method:ident($type:ty)),* $(,)?) => {$(
+        fn $method(self, _value: $type) -> Result<KeyName, ShapeError> { Ok(KeyName::Other) }
     )*};
 }
 
@@ -51,7 +75,7 @@ impl Serializer for ShapeSerializer {
     type SerializeTuple = Impossible<PayloadShape, ShapeError>;
     type SerializeTupleStruct = Impossible<PayloadShape, ShapeError>;
     type SerializeTupleVariant = Impossible<PayloadShape, ShapeError>;
-    type SerializeMap = Impossible<PayloadShape, ShapeError>;
+    type SerializeMap = Fields;
     type SerializeStruct = Fields;
     type SerializeStructVariant = VariantFields;
 
@@ -105,10 +129,10 @@ impl Serializer for ShapeSerializer {
         self,
         _name: &'static str,
         _index: u32,
-        variant: &'static str,
+        _variant: &'static str,
         _value: &T,
     ) -> Result<PayloadShape, ShapeError> {
-        Ok(if variant == "event" { PayloadShape::Tagged } else { PayloadShape::Plain })
+        Ok(PayloadShape::Plain)
     }
     fn serialize_seq(self, _len: Option<usize>) -> Result<Self::SerializeSeq, ShapeError> {
         Err(ShapeError)
@@ -133,7 +157,7 @@ impl Serializer for ShapeSerializer {
         Err(ShapeError)
     }
     fn serialize_map(self, _len: Option<usize>) -> Result<Self::SerializeMap, ShapeError> {
-        Err(ShapeError)
+        Ok(Fields::default())
     }
     fn serialize_struct(
         self,
@@ -146,14 +170,201 @@ impl Serializer for ShapeSerializer {
         self,
         _name: &'static str,
         _index: u32,
-        variant: &'static str,
+        _variant: &'static str,
         _len: usize,
     ) -> Result<Self::SerializeStructVariant, ShapeError> {
-        let shape = if variant == "event" { PayloadShape::Tagged } else { PayloadShape::Plain };
-        Ok(VariantFields(shape))
+        Ok(VariantFields)
     }
     fn collect_str<T: ?Sized + fmt::Display>(self, _value: &T) -> Result<PayloadShape, ShapeError> {
         Ok(PayloadShape::Plain)
+    }
+}
+
+impl Serializer for KeySerializer {
+    type Ok = KeyName;
+    type Error = ShapeError;
+    type SerializeSeq = OtherCompound;
+    type SerializeTuple = OtherCompound;
+    type SerializeTupleStruct = OtherCompound;
+    type SerializeTupleVariant = OtherCompound;
+    type SerializeMap = OtherCompound;
+    type SerializeStruct = OtherCompound;
+    type SerializeStructVariant = OtherCompound;
+
+    other_key_scalar!(
+        serialize_bool(bool),
+        serialize_i8(i8),
+        serialize_i16(i16),
+        serialize_i32(i32),
+        serialize_i64(i64),
+        serialize_i128(i128),
+        serialize_u8(u8),
+        serialize_u16(u16),
+        serialize_u32(u32),
+        serialize_u64(u64),
+        serialize_u128(u128),
+        serialize_f32(f32),
+        serialize_f64(f64),
+        serialize_char(char),
+        serialize_bytes(&[u8]),
+    );
+
+    fn serialize_str(self, value: &str) -> Result<KeyName, ShapeError> {
+        Ok(key_name(value))
+    }
+
+    fn serialize_none(self) -> Result<KeyName, ShapeError> {
+        Ok(KeyName::Other)
+    }
+
+    fn serialize_some<T: ?Sized + Serialize>(self, value: &T) -> Result<KeyName, ShapeError> {
+        value.serialize(self)
+    }
+
+    fn serialize_unit(self) -> Result<KeyName, ShapeError> {
+        Ok(KeyName::Other)
+    }
+
+    fn serialize_unit_struct(self, _name: &'static str) -> Result<KeyName, ShapeError> {
+        Ok(KeyName::Other)
+    }
+
+    fn serialize_unit_variant(
+        self,
+        _name: &'static str,
+        _index: u32,
+        variant: &'static str,
+    ) -> Result<KeyName, ShapeError> {
+        Ok(key_name(variant))
+    }
+
+    fn serialize_newtype_struct<T: ?Sized + Serialize>(
+        self,
+        _name: &'static str,
+        value: &T,
+    ) -> Result<KeyName, ShapeError> {
+        value.serialize(self)
+    }
+
+    fn serialize_newtype_variant<T: ?Sized + Serialize>(
+        self,
+        _name: &'static str,
+        _index: u32,
+        _variant: &'static str,
+        _value: &T,
+    ) -> Result<KeyName, ShapeError> {
+        Ok(KeyName::Other)
+    }
+
+    fn serialize_seq(self, _len: Option<usize>) -> Result<Self::SerializeSeq, ShapeError> {
+        Ok(OtherCompound)
+    }
+
+    fn serialize_tuple(self, _len: usize) -> Result<Self::SerializeTuple, ShapeError> {
+        Ok(OtherCompound)
+    }
+
+    fn serialize_tuple_struct(
+        self,
+        _name: &'static str,
+        _len: usize,
+    ) -> Result<Self::SerializeTupleStruct, ShapeError> {
+        Ok(OtherCompound)
+    }
+
+    fn serialize_tuple_variant(
+        self,
+        _name: &'static str,
+        _index: u32,
+        _variant: &'static str,
+        _len: usize,
+    ) -> Result<Self::SerializeTupleVariant, ShapeError> {
+        Ok(OtherCompound)
+    }
+
+    fn serialize_map(self, _len: Option<usize>) -> Result<Self::SerializeMap, ShapeError> {
+        Ok(OtherCompound)
+    }
+
+    fn serialize_struct(
+        self,
+        _name: &'static str,
+        _len: usize,
+    ) -> Result<Self::SerializeStruct, ShapeError> {
+        Ok(OtherCompound)
+    }
+
+    fn serialize_struct_variant(
+        self,
+        _name: &'static str,
+        _index: u32,
+        _variant: &'static str,
+        _len: usize,
+    ) -> Result<Self::SerializeStructVariant, ShapeError> {
+        Ok(OtherCompound)
+    }
+
+    fn collect_str<T: ?Sized + fmt::Display>(self, value: &T) -> Result<KeyName, ShapeError> {
+        Ok(key_name(&value.to_string()))
+    }
+}
+
+macro_rules! other_compound {
+    ($trait:ident, $method:ident $(, $key:ident)?) => {
+        impl serde::ser::$trait for OtherCompound {
+            type Ok = KeyName;
+            type Error = ShapeError;
+
+            fn $method<T: ?Sized + Serialize>(
+                &mut self,
+                $($key: &'static str,)?
+                _value: &T,
+            ) -> Result<(), ShapeError> {
+                Ok(())
+            }
+
+            fn end(self) -> Result<KeyName, ShapeError> {
+                Ok(KeyName::Other)
+            }
+        }
+    };
+}
+
+other_compound!(SerializeSeq, serialize_element);
+other_compound!(SerializeTuple, serialize_element);
+other_compound!(SerializeTupleStruct, serialize_field);
+other_compound!(SerializeTupleVariant, serialize_field);
+other_compound!(SerializeStruct, serialize_field, _key);
+other_compound!(SerializeStructVariant, serialize_field, _key);
+
+impl SerializeMap for OtherCompound {
+    type Ok = KeyName;
+    type Error = ShapeError;
+
+    fn serialize_key<T: ?Sized + Serialize>(&mut self, _key: &T) -> Result<(), ShapeError> {
+        Ok(())
+    }
+
+    fn serialize_value<T: ?Sized + Serialize>(&mut self, _value: &T) -> Result<(), ShapeError> {
+        Ok(())
+    }
+
+    fn end(self) -> Result<KeyName, ShapeError> {
+        Ok(KeyName::Other)
+    }
+}
+
+impl Fields {
+    fn record_key(&mut self, key: KeyName) {
+        match key {
+            KeyName::Event => self.has_event = true,
+            KeyName::Data => {}
+            KeyName::Other => self.has_other = true,
+        }
+    }
+
+    fn shape(self) -> PayloadShape {
+        if self.has_event && !self.has_other { PayloadShape::Tagged } else { PayloadShape::Plain }
     }
 }
 
@@ -166,20 +377,30 @@ impl SerializeStruct for Fields {
         key: &'static str,
         _value: &T,
     ) -> Result<(), ShapeError> {
-        if key == "event" {
-            self.has_event = true;
-        } else if key != "data" {
-            self.has_other = true;
-        }
+        self.record_key(key_name(key));
         Ok(())
     }
 
     fn end(self) -> Result<PayloadShape, ShapeError> {
-        Ok(if self.has_event && !self.has_other {
-            PayloadShape::Tagged
-        } else {
-            PayloadShape::Plain
-        })
+        Ok(self.shape())
+    }
+}
+
+impl SerializeMap for Fields {
+    type Ok = PayloadShape;
+    type Error = ShapeError;
+
+    fn serialize_key<T: ?Sized + Serialize>(&mut self, key: &T) -> Result<(), ShapeError> {
+        self.record_key(key.serialize(KeySerializer)?);
+        Ok(())
+    }
+
+    fn serialize_value<T: ?Sized + Serialize>(&mut self, _value: &T) -> Result<(), ShapeError> {
+        Ok(())
+    }
+
+    fn end(self) -> Result<PayloadShape, ShapeError> {
+        Ok(self.shape())
     }
 }
 
@@ -196,14 +417,13 @@ impl SerializeStructVariant for VariantFields {
     }
 
     fn end(self) -> Result<PayloadShape, ShapeError> {
-        Ok(self.0)
+        Ok(PayloadShape::Plain)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde::ser::SerializeMap;
     use std::collections::BTreeMap;
 
     #[derive(Serialize)]
@@ -236,6 +456,18 @@ mod tests {
 
     #[derive(Serialize)]
     struct UnitStruct;
+
+    #[derive(Serialize)]
+    #[serde(tag = "event", content = "data")]
+    enum AdjacentEvent {
+        Minted { amount: u64 },
+    }
+
+    #[derive(Serialize)]
+    struct FlattenedEvent {
+        #[serde(flatten)]
+        event: AdjacentEvent,
+    }
 
     #[derive(Serialize)]
     struct Newtype(u64);
@@ -295,6 +527,25 @@ mod tests {
         }
     }
 
+    #[derive(Ord, PartialOrd, Eq, PartialEq, Serialize)]
+    enum EventVariantKey {
+        #[serde(rename = "event")]
+        Event,
+    }
+
+    #[derive(Ord, PartialOrd, Eq, PartialEq, Serialize)]
+    struct NewtypeKey(&'static str);
+
+    struct CollectedMap;
+
+    impl Serialize for CollectedMap {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let mut map = serializer.serialize_map(Some(1))?;
+            map.serialize_entry(&Collected, &5u64)?;
+            map.end()
+        }
+    }
+
     #[test]
     fn detects_tagged_structs_from_event_and_optional_data_fields() {
         assert_eq!(payload_shape(&EventStruct { event: "minted", data: 5 }), PayloadShape::Tagged);
@@ -311,21 +562,48 @@ mod tests {
     }
 
     #[test]
-    fn maps_are_always_plain() {
-        assert_eq!(payload_shape(&EntryMap), PayloadShape::Plain);
-        let mut map = BTreeMap::new();
-        map.insert("amount", 5u64);
-        map.insert("event", 5u64);
-        assert_eq!(payload_shape(&map), PayloadShape::Plain);
+    fn maps_use_the_same_event_and_data_rule_as_structs() {
+        assert_eq!(payload_shape(&EntryMap), PayloadShape::Tagged);
+        assert_eq!(payload_shape(&BTreeMap::from([("event", 5u64)])), PayloadShape::Tagged);
+        assert_eq!(
+            payload_shape(&BTreeMap::from([("amount", 5u64), ("event", 5u64)])),
+            PayloadShape::Plain
+        );
+        assert_eq!(
+            payload_shape(&BTreeMap::from([("standard", 5u64), ("event", 5u64)])),
+            PayloadShape::Plain
+        );
+        assert_eq!(payload_shape(&BTreeMap::<&str, u64>::new()), PayloadShape::Plain);
+        assert_eq!(payload_shape(&BTreeMap::from([(1u64, 5u64)])), PayloadShape::Plain);
     }
 
     #[test]
-    fn externally_tagged_variants_use_the_variant_name() {
+    fn map_keys_use_their_serialized_names() {
         assert_eq!(
-            payload_shape(&RenamedStructVariant::Payload { amount: 5 }),
+            payload_shape(&BTreeMap::from([(EventVariantKey::Event, 5u64)])),
             PayloadShape::Tagged
         );
-        assert_eq!(payload_shape(&RenamedNewtypeVariant::Payload(5)), PayloadShape::Tagged);
+        assert_eq!(
+            payload_shape(&BTreeMap::from([(NewtypeKey("event"), 5u64)])),
+            PayloadShape::Tagged
+        );
+        assert_eq!(payload_shape(&BTreeMap::from([(Some("event"), 5u64)])), PayloadShape::Tagged);
+        assert_eq!(payload_shape(&CollectedMap), PayloadShape::Tagged);
+    }
+
+    #[test]
+    fn detects_tagged_flattened_structs() {
+        let payload = FlattenedEvent { event: AdjacentEvent::Minted { amount: 5 } };
+        assert_eq!(payload_shape(&payload), PayloadShape::Tagged);
+    }
+
+    #[test]
+    fn externally_tagged_variants_always_nest() {
+        assert_eq!(
+            payload_shape(&RenamedStructVariant::Payload { amount: 5 }),
+            PayloadShape::Plain
+        );
+        assert_eq!(payload_shape(&RenamedNewtypeVariant::Payload(5)), PayloadShape::Plain);
         assert_eq!(
             payload_shape(&MintedStructVariant::Minted { event: "minted", amount: 5 }),
             PayloadShape::Plain

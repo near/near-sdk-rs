@@ -100,6 +100,59 @@ fn test_externally_tagged_enum_with_event_field_is_nested() {
 }
 
 #[test]
+fn test_json_value_payload_with_tagged_shape_is_flattened() {
+    let payload: serde_json::Value = serde_json::json!({ "event": "x", "data": { "amount": 1 } });
+    let event = Nep297Event::new("nep999", "1.0.0", "minted", &payload);
+
+    assert_eq!(
+        event.to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"x","data":{"amount":1}}"#
+    );
+}
+
+#[test]
+fn test_flattened_adjacent_event_payload_is_flattened() {
+    #[derive(Serialize)]
+    #[serde(crate = "near_sdk::serde", tag = "event", content = "data", rename_all = "snake_case")]
+    enum AdjacentEvent {
+        X { amount: u64 },
+    }
+
+    #[derive(Serialize)]
+    #[serde(crate = "near_sdk::serde")]
+    struct FlattenedEvent {
+        #[serde(flatten)]
+        payload: AdjacentEvent,
+    }
+
+    let payload = FlattenedEvent { payload: AdjacentEvent::X { amount: 1 } };
+    let event = Nep297Event::new("nep999", "1.0.0", "minted", &payload);
+
+    assert_eq!(
+        event.to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"x","data":{"amount":1}}"#
+    );
+}
+
+#[test]
+fn test_externally_tagged_event_variant_remains_nested() {
+    #[derive(Serialize)]
+    #[serde(crate = "near_sdk::serde")]
+    enum ExternalEvent {
+        #[serde(rename = "event")]
+        Payload { amount: u64 },
+    }
+
+    let payload = ExternalEvent::Payload { amount: 1 };
+    let event = Nep297Event::new("nep999", "1.0.0", "minted", &payload);
+
+    assert_eq!(
+        event.to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"minted","data":{"event":{"amount":1}}}"#
+    );
+}
+
+#[test]
 fn test_map_payload_with_envelope_keys_is_nested() {
     use std::collections::BTreeMap;
 
