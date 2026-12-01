@@ -132,7 +132,7 @@ pub fn near(attr: TokenStream, item: TokenStream) -> TokenStream {
                             if *ident == "json" {
                                 has_json = true;
                                 path.path = syn::Path::from(Ident::new("serde", Span::call_site()));
-                                json_attr = quote! {#[#new_expr]};
+                                json_attr.extend(quote! {#[#new_expr]});
                                 return;
                             } else if *ident == "borsh" {
                                 has_borsh = true;
