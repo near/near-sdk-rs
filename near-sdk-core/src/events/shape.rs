@@ -546,6 +546,39 @@ mod tests {
         }
     }
 
+    struct MapKey<T>(T);
+
+    impl<T: Serialize> Serialize for MapKey<T> {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let mut map = serializer.serialize_map(Some(1))?;
+            map.serialize_entry(&self.0, &5u64)?;
+            map.end()
+        }
+    }
+
+    #[derive(Serialize)]
+    enum NewtypeVariantKey {
+        Value(u64),
+    }
+
+    #[derive(Serialize)]
+    struct TupleStructKey(u64, u64);
+
+    #[derive(Serialize)]
+    enum TupleVariantKey {
+        Value(u64, u64),
+    }
+
+    #[derive(Serialize)]
+    struct StructKey {
+        amount: u64,
+    }
+
+    #[derive(Serialize)]
+    enum StructVariantKey {
+        Value { amount: u64 },
+    }
+
     #[test]
     fn detects_tagged_structs_from_event_and_optional_data_fields() {
         assert_eq!(payload_shape(&EventStruct { event: "minted", data: 5 }), PayloadShape::Tagged);
@@ -589,6 +622,29 @@ mod tests {
         );
         assert_eq!(payload_shape(&BTreeMap::from([(Some("event"), 5u64)])), PayloadShape::Tagged);
         assert_eq!(payload_shape(&CollectedMap), PayloadShape::Tagged);
+    }
+
+    #[test]
+    fn other_map_key_shapes_are_plain() {
+        assert_eq!(payload_shape(&MapKey(None::<&str>)), PayloadShape::Plain);
+        assert_eq!(payload_shape(&MapKey(())), PayloadShape::Plain);
+        assert_eq!(payload_shape(&MapKey(UnitStruct)), PayloadShape::Plain);
+        assert_eq!(payload_shape(&MapKey(NewtypeVariantKey::Value(5))), PayloadShape::Plain);
+        assert_eq!(payload_shape(&MapKey(vec![5u64])), PayloadShape::Plain);
+        assert_eq!(payload_shape(&MapKey((1u64, 2u64))), PayloadShape::Plain);
+        assert_eq!(payload_shape(&MapKey(TupleStructKey(1, 2))), PayloadShape::Plain);
+        assert_eq!(payload_shape(&MapKey(TupleVariantKey::Value(1, 2))), PayloadShape::Plain);
+        assert_eq!(payload_shape(&MapKey(BTreeMap::from([(1u64, 2u64)]))), PayloadShape::Plain);
+        assert_eq!(payload_shape(&MapKey(StructKey { amount: 5 })), PayloadShape::Plain);
+        assert_eq!(
+            payload_shape(&MapKey(StructVariantKey::Value { amount: 5 })),
+            PayloadShape::Plain
+        );
+        assert_eq!(payload_shape(&MapKey(true)), PayloadShape::Plain);
+        assert_eq!(payload_shape(&MapKey(-1i8)), PayloadShape::Plain);
+        assert_eq!(payload_shape(&MapKey(1.0f64)), PayloadShape::Plain);
+        assert_eq!(payload_shape(&MapKey('e')), PayloadShape::Plain);
+        assert_eq!(payload_shape(&MapKey(Bytes)), PayloadShape::Plain);
     }
 
     #[test]
