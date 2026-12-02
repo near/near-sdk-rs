@@ -50,6 +50,11 @@ async fn test_transfer_call(msg: &str, kept: bool) -> anyhow::Result<()> {
         .await?
         .checked()?;
 
+    // A receiver that panics also gets the token back, so make sure nothing failed
+    let failures = failures(&tx_details);
+
+    assert!(failures.is_empty(), "{failures:?}");
+
     // `nft_transfer_call` returns whether the receiver kept the token
     let transferred: bool = tx_details.json()?;
 
