@@ -29,3 +29,9 @@ overflow-checks = true
 resolver = "3"
 # remember to include a member for each contract
 members = ["nft", "test-approval-receiver", "test-token-receiver"]
+
+# near-kit depends on near-sdk-core and near-global-contracts from crates.io. Use this repo's
+# copies instead, so the tests build a single copy of each
+[patch.crates-io]
+near-sdk-core = { path = "../../near-sdk-core" }
+near-global-contracts = { path = "../../near-global-contracts" }

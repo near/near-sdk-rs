@@ -54,3 +54,9 @@ container_build_command = [
 
 [workspace]
 resolver = "3"
+
+# near-kit depends on near-sdk-core and near-global-contracts from crates.io. Use this repo's
+# copies instead, so the tests build a single copy of each
+[patch.crates-io]
+near-sdk-core = { path = "../../near-sdk-core" }
+near-global-contracts = { path = "../../near-global-contracts" }
