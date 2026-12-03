@@ -68,6 +68,13 @@ impl RawStateInit {
         Ok(())
     }
 
+    // pub fn try_derive_account_id(&self) -> Result<near_account_id::AccountId, StateInitError> {
+    //     #[cfg(any(near, feature = "__near-sdk-unit-testing"))]
+    //     {}
+    //     #[cfg(not(any(near, feature = "__near-sdk-unit-testing")))]
+    //     {}
+    // }
+
     /// Validates deserialization and canonicity, then derives the `0u` account id from the
     /// original bytes using SHA3-256 and Crockford base32.
     ///
