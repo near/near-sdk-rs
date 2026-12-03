@@ -62,5 +62,13 @@ jobs:
           shared-key: "${{ matrix.platform.name }}-${{ matrix.toolchain }}-${{ matrix.example }}"
           cache-all-crates: true
 
+      - name: Check that near-kit uses this repo's near-sdk-core and near-global-contracts
+        # `cargo tree --invert` fails when the dependency graph has two copies of the crate,
+        # which happens when `[patch.crates-io]` in the example's Cargo.toml stops applying
+        run: |
+          for crate in near-sdk-core near-global-contracts; do
+            cargo tree --manifest-path="./examples/${{ matrix.example }}/Cargo.toml" --workspace --invert "$crate" --depth 0
+          done
+
       - name: Run tests with nextest
         run: cargo nextest run --manifest-path="./examples/${{ matrix.example }}/Cargo.toml" --workspace --config-file .config/nextest.toml --profile ci
