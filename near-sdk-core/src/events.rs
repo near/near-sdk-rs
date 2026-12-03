@@ -1,41 +1,115 @@
 use std::borrow::Cow;
 
+#[cfg(feature = "serde")]
+mod shape;
+
 /// Wraps an event payload with its [NEP-297](https://github.com/near/NEPs/blob/master/neps/nep-0297.md) metadata.
 ///
-/// `standard`, `version`, and `event` map directly to the NEP-297 fields. The payload is stored by
-/// reference under `data` so callers retain type safety and avoid eager serialization.
+/// `standard`, `version`, and `event` map directly to the NEP-297 fields. The payload is borrowed so
+/// callers retain type safety and avoid eager serialization.
 ///
 /// # Type Parameters
 /// - `T`: Event payload that is borrowed so it can be serialized lazily. Must implement
 ///   `serde::Serialize` to use the serialization helpers available with the `serde` feature.
 #[derive(Debug)]
-#[cfg_attr(
-    feature = "serde",
-    derive(serde::Serialize),
-    serde(bound(serialize = "T: serde::Serialize"))
-)]
 pub struct Nep297Event<'a, T> {
     standard: Cow<'a, str>,
     version: Cow<'a, str>,
-
-    // NEP-297 expects the payload to contribute the `event` key, so skip our copy to prevent duplicates.
-    #[cfg_attr(feature = "serde", serde(skip_serializing))]
     event: Cow<'a, str>,
+    data: Nep297EventData<'a, T>,
+}
 
-    // Flatten the payload so its `event`/`data` keys appear alongside the NEP-297 metadata.
-    #[cfg_attr(feature = "serde", serde(flatten))]
-    data: &'a T,
+#[derive(Debug)]
+enum Nep297EventData<'a, T> {
+    Auto(&'a T),
+    Plain(&'a T),
+}
+
+#[cfg(feature = "serde")]
+impl<T: serde::Serialize> serde::Serialize for Nep297Event<'_, T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(serde::Serialize)]
+        #[serde(bound(serialize = "T: serde::Serialize"))]
+        struct PlainEvent<'a, T> {
+            standard: &'a str,
+            version: &'a str,
+            event: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            data: Option<&'a T>,
+        }
+
+        #[derive(serde::Serialize)]
+        #[serde(bound(serialize = "T: serde::Serialize"))]
+        struct TaggedEvent<'a, T> {
+            standard: &'a str,
+            version: &'a str,
+            #[serde(flatten)]
+            data: &'a T,
+        }
+
+        let data = self.data_raw();
+        let payload_shape = shape::payload_shape(data);
+        let is_auto = matches!(&self.data, Nep297EventData::Auto(_));
+        if is_auto && payload_shape == shape::PayloadShape::Tagged {
+            TaggedEvent { standard: self.standard(), version: self.version(), data }
+                .serialize(serializer)
+        } else {
+            PlainEvent {
+                standard: self.standard(),
+                version: self.version(),
+                event: self.event(),
+                data: (payload_shape != shape::PayloadShape::Unit).then_some(data),
+            }
+            .serialize(serializer)
+        }
+    }
 }
 
 impl<'a, T> Nep297Event<'a, T> {
     /// Constructs a new NEP-297 wrapper from the provided metadata and payload.
+    ///
+    /// Payloads whose top-level serialized keys (struct fields or map keys) are exactly `event`
+    /// and optionally `data` are flattened beside `standard` and `version`. This includes
+    /// `#[near(event_json)]` enums, enums using `#[serde(tag = "event", content = "data")]`, maps
+    /// such as `serde_json::json!({"event": ..., "data": ...})`, and structs that flatten such an
+    /// enum with `#[serde(flatten)]`.
+    ///
+    /// All other payload shapes are nested under `data` and use the constructor's `event`,
+    /// including externally tagged enum variants, internally tagged `#[serde(tag = "event")]`
+    /// enums without `content` that serialize additional fields, and structs shaped like
+    /// `{ event, amount }`. `()` and unit structs omit `data`.
+    ///
+    /// The payload shape is determined from the serialized value at runtime. For example, an
+    /// `Option` `event` field skipped with `skip_serializing_if` does not count as an emitted field.
+    /// Use [`Self::new_with_data`] to always nest non-unit payloads under `data`.
     pub fn new<S, V, E>(standard: S, version: V, event: E, data: &'a T) -> Self
     where
         S: Into<Cow<'a, str>>,
         V: Into<Cow<'a, str>>,
         E: Into<Cow<'a, str>>,
     {
-        Self { standard: standard.into(), version: version.into(), event: event.into(), data }
+        Self {
+            standard: standard.into(),
+            version: version.into(),
+            event: event.into(),
+            data: Nep297EventData::Auto(data),
+        }
+    }
+
+    /// Constructs a NEP-297 wrapper that serializes the payload under `data`, except that `()` and
+    /// unit structs omit the `data` field.
+    pub fn new_with_data<S, V, E>(standard: S, version: V, event: E, data: &'a T) -> Self
+    where
+        S: Into<Cow<'a, str>>,
+        V: Into<Cow<'a, str>>,
+        E: Into<Cow<'a, str>>,
+    {
+        Self {
+            standard: standard.into(),
+            version: version.into(),
+            event: event.into(),
+            data: Nep297EventData::Plain(data),
+        }
     }
 
     /// Returns the NEP-297 standard identifier associated with this event.
@@ -55,7 +129,9 @@ impl<'a, T> Nep297Event<'a, T> {
 
     /// Returns raw payload without serializing or extracting the value stored under the `data` key.
     pub fn data_raw(&self) -> &'a T {
-        self.data
+        match self.data {
+            Nep297EventData::Auto(data) | Nep297EventData::Plain(data) => data,
+        }
     }
 }
 
