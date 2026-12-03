@@ -1,13 +1,22 @@
+use std::marker::PhantomData;
+
+use borsh::BorshSerialize;
+
 use crate::env::abort;
+use crate::store::key::{Identity, NestableToKey, ToKey};
+use crate::store::nested::{NestedSdkStore, NestedSdkStoreWithParam};
 use crate::utils::CacheEntry;
 
 /// A view into a single entry in the map, which can be vacant or occupied.
-pub enum Entry<'a, K: 'a, V: 'a> {
+pub enum Entry<'a, K: 'a, V: 'a, H = Identity> {
     Occupied(OccupiedEntry<'a, K, V>),
-    Vacant(VacantEntry<'a, K, V>),
+    Vacant(VacantEntry<'a, K, V, H>),
 }
 
-impl<'a, K, V> Entry<'a, K, V> {
+impl<'a, K, V, H> Entry<'a, K, V, H>
+where
+    H: ToKey,
+{
     /// Returns a reference to this entry's key.
     ///
     /// # Examples
@@ -88,6 +97,104 @@ impl<'a, K, V> Entry<'a, K, V> {
             Self::Vacant(entry) => {
                 let value = default(entry.key());
                 entry.insert(value)
+            }
+        }
+    }
+
+    /// Ensures a value is in the entry by creating a nested collection with a derived prefix if
+    /// empty, and returns a mutable reference to the value in the entry.
+    ///
+    /// The child's prefix is based on the parent's [`NestableToKey::nested_prefix`] implementation:
+    /// `base_prefix + b"n" + nestable_to_key_hasher(borsh(key))`, so children of
+    /// different keys or different maps never share storage keys and no user input becomes a
+    /// prefix. See [`store::nested`](crate::store::nested) for the layout, the cost, and how to
+    /// remove a nested value safely.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use near_sdk::store::key::PrefixedSha256;
+    /// use near_sdk::store::{IterableSet, LookupMap};
+    ///
+    /// let mut map: LookupMap<String, IterableSet<u32, PrefixedSha256>, PrefixedSha256> =
+    ///     LookupMap::with_hasher(b"m");
+    /// map.entry("alice".to_string()).or_insert_nested().insert(1);
+    /// map.entry("alice".to_string()).or_insert_nested().insert(2);
+    /// assert_eq!(map[&"alice".to_string()].len(), 2);
+    /// ```
+    pub fn or_insert_nested(self) -> &'a mut V
+    where
+        V: NestedSdkStore,
+        K: BorshSerialize,
+        H: NestableToKey,
+    {
+        match self {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => {
+                let prefix = H::nested_prefix(e.prefix, e.key());
+                e.insert(V::new_nested(prefix))
+            }
+        }
+    }
+
+    /// Ensures a value is in the entry by creating a nested value from a derived prefix and
+    /// `param` if empty, and returns a mutable reference to the value in the entry.
+    ///
+    /// Use this instead of [`or_insert_nested`](Self::or_insert_nested) when the value cannot be
+    /// built from a prefix alone, for example a struct with an owner field. The prefix is derived
+    /// exactly as in `or_insert_nested`.
+    ///
+    /// `param` is used only when the entry is vacant. If the key already holds a value, that
+    /// value is returned unchanged and `param` is ignored, so do not assume the returned value
+    /// was built from the `param` you passed.
+    ///
+    /// `param` only initializes plain fields. It never takes part in a storage key; see the
+    /// contract on [`NestedSdkStoreWithParam`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use near_sdk::store::key::PrefixedSha256;
+    /// use near_sdk::store::{IterableSet, LookupMap};
+    /// use near_sdk::store::nested::NestedSdkStoreWithParam;
+    /// use near_sdk::borsh::{BorshSerialize, BorshDeserialize};
+    ///
+    /// #[derive(BorshDeserialize, BorshSerialize)]
+    /// struct Account {
+    ///     owner: String,
+    ///     keys: IterableSet<u32, PrefixedSha256>,
+    /// }
+    ///
+    /// impl NestedSdkStoreWithParam for Account {
+    ///     type Param = str;
+    ///
+    ///     fn new_nested_with_param(prefix: Vec<u8>, param: &str) -> Self {
+    ///         Self {
+    ///             owner: param.to_string(),
+    ///             keys: IterableSet::with_hasher([prefix.as_slice(), &[0]].concat()),
+    ///         }
+    ///     }
+    ///
+    /// }
+    ///
+    /// let mut map: LookupMap<u32, Account, PrefixedSha256> = LookupMap::with_hasher(b"m");
+    /// map.entry(1).or_insert_nested_with_param("alice").keys.insert(7);
+    /// // The entry exists now, so the parameter is ignored.
+    /// map.entry(1).or_insert_nested_with_param("bob").keys.insert(8);
+    /// assert_eq!(map[&1].owner, "alice");
+    /// assert_eq!(map[&1].keys.len(), 2);
+    /// ```
+    pub fn or_insert_nested_with_param(self, param: &V::Param) -> &'a mut V
+    where
+        V: NestedSdkStoreWithParam,
+        K: BorshSerialize,
+        H: NestableToKey,
+    {
+        match self {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => {
+                let prefix = H::nested_prefix(e.prefix, e.key());
+                e.insert(V::new_nested_with_param(prefix, param))
             }
         }
     }
@@ -311,16 +418,25 @@ impl<'a, K, V> OccupiedEntry<'a, K, V> {
 
 /// View into a vacant entry in a [`LookupMap`](super::LookupMap).
 /// This is part of the [`Entry`] enum.
-pub struct VacantEntry<'a, K, V> {
+pub struct VacantEntry<'a, K, V, H = Identity> {
     pub(super) key: K,
     pub(super) entry: &'a mut CacheEntry<V>,
+    pub(super) prefix: &'a [u8],
+    pub(super) hasher: PhantomData<fn() -> H>,
 }
 
-impl<'a, K, V> VacantEntry<'a, K, V> {
+impl<'a, K, V, H> VacantEntry<'a, K, V, H>
+where
+    H: ToKey,
+{
     /// Gets a reference to the key that would be used when inserting a value
     /// through the `VacantEntry`.
     pub fn key(&self) -> &K {
         &self.key
+    }
+
+    pub(crate) fn prefix(&self) -> &[u8] {
+        self.prefix
     }
 
     /// Take ownership of the key.

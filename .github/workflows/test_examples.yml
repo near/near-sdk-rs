@@ -32,6 +32,9 @@ jobs:
             factory-contract,
             factory-contract-global,
             mpc-contract,
+            nested-collections,
+            nested-migration-full,
+            nested-migration-lazy,
           ]
     steps:
       - uses: actions/checkout@v4

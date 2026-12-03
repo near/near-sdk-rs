@@ -12,6 +12,7 @@ use borsh::{BorshDeserialize, BorshSerialize};
 
 use near_sdk_macros::near;
 
+use crate::store::clearable::ClearableStore;
 use crate::store::key::{Sha256, ToKey};
 use crate::{IntoStorageKey, env};
 
@@ -553,6 +554,56 @@ where
         Q: BorshSerialize + ToOwned<Owned = K>,
     {
         self.remove_entry(k).map(|(_, v)| v)
+    }
+
+    /// Removes a key from the map after deleting every record the nested value owns. Returns
+    /// whether the key was present.
+    ///
+    /// Use this instead of [`remove`](Self::remove) for values that hold storage. A plain
+    /// `remove` only drops the map's own records; the value's records stay in storage, and
+    /// because nested prefixes are derived from the key, the next `or_insert_nested` under the
+    /// same key finds them again. See [`ClearableStore`] for the cost of clearing.
+    ///
+    /// `remove_nested` clears one level. If the value is itself a collection of nested collections,
+    /// those are dropped, not cleared, and their records return on the next `or_insert_nested`
+    /// under the same key. See the contract on [`ClearableStore`] for the recommended depth and the
+    /// struct-based way to clear deeper.
+    ///
+    /// The key may be any borrowed form of the map's key type, but
+    /// [`BorshSerialize`] and [`ToOwned<Owned = K>`](ToOwned) on the borrowed form *must* match
+    /// those for the key type.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use near_sdk::store::{IterableMap, Vector, key::PrefixedSha256};
+    ///
+    /// let mut map: IterableMap<u32, Vector<String>, PrefixedSha256> =
+    ///     IterableMap::with_hasher(b"m");
+    /// map.entry(1).or_insert_nested().push("a".to_string());
+    /// map.entry(1).or_insert_nested().push("b".to_string());
+    /// assert_eq!(map[&1].len(), 2);
+    ///
+    /// assert!(map.remove_nested(&1));
+    /// assert_eq!(map.len(), 0);
+    /// assert!(!map.remove_nested(&1));
+    ///
+    /// // The same key starts empty again.
+    /// assert_eq!(map.entry(1).or_insert_nested().len(), 0);
+    /// ```
+    pub fn remove_nested<Q: ?Sized>(&mut self, k: &Q) -> bool
+    where
+        K: Borrow<Q> + BorshDeserialize,
+        V: ClearableStore + BorshDeserialize,
+        Q: BorshSerialize + ToOwned<Owned = K>,
+    {
+        match self.remove(k) {
+            Some(mut child) => {
+                child.clear();
+                true
+            }
+            None => false,
+        }
     }
 
     /// Removes a key from the map, returning the stored key and value if the

@@ -1,5 +1,7 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 
+use crate::store::{clearable::ClearableStore, nested::NestedSdkStore};
+
 use super::LazyOption;
 
 impl<T> Drop for LazyOption<T>
@@ -44,5 +46,24 @@ where
                 .field("cache", &self.cache.get())
                 .finish()
         }
+    }
+}
+
+impl<T> NestedSdkStore for LazyOption<T>
+where
+    T: BorshSerialize,
+{
+    fn new_nested(prefix: Vec<u8>) -> Self {
+        Self::new(prefix, None)
+    }
+}
+
+impl<T> ClearableStore for LazyOption<T>
+where
+    T: BorshSerialize,
+{
+    /// Deletes the stored value, if any. Same as `set(None)`.
+    fn clear(&mut self) {
+        self.set(None)
     }
 }

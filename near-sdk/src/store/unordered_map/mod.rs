@@ -12,6 +12,7 @@ use borsh::{BorshDeserialize, BorshSerialize};
 
 use near_sdk_macros::near;
 
+use crate::store::clearable::ClearableStore;
 use crate::store::key::{Sha256, ToKey};
 use crate::{IntoStorageKey, env};
 
@@ -562,6 +563,66 @@ where
         self.remove_entry(k).map(|(_, v)| v)
     }
 
+    /// Removes a key from the map after deleting every record the nested value owns. Returns
+    /// whether the key was present.
+    ///
+    /// Use this instead of [`remove`](Self::remove) for values that hold storage. A plain
+    /// `remove` only drops the map's own records; the value's records stay in storage, and
+    /// because nested prefixes are derived from the key, the next `or_insert_nested` under the
+    /// same key finds them again. See [`ClearableStore`] for the cost of clearing.
+    ///
+    /// `remove_nested` clears one level. If the value is itself a collection of nested collections,
+    /// those are dropped, not cleared, and their records return on the next `or_insert_nested`
+    /// under the same key. See the contract on [`ClearableStore`] for the recommended depth and the
+    /// struct-based way to clear deeper.
+    ///
+    /// The key may be any borrowed form of the map's key type, but
+    /// [`BorshSerialize`] and [`ToOwned<Owned = K>`](ToOwned) on the borrowed form *must* match
+    /// those for the key type.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use near_sdk::store::key::PrefixedSha256;
+    /// use near_sdk::store::{UnorderedMap, UnorderedSet};
+    ///
+    /// let mut map: UnorderedMap<u32, UnorderedSet<String, PrefixedSha256>, PrefixedSha256> =
+    ///     UnorderedMap::with_hasher(b"m");
+    /// map.entry(1).or_insert_nested().insert("a".to_string());
+    /// map.entry(1).or_insert_nested().insert("b".to_string());
+    /// assert_eq!(map[&1].len(), 2);
+    ///
+    /// assert!(map.remove_nested(&1));
+    /// assert_eq!(map.len(), 0);
+    ///
+    /// // The same key starts empty again.
+    /// map.entry(1).or_insert_nested().insert("c".to_string());
+    /// assert_eq!(map[&1].len(), 1);
+    ///
+    /// // With a plain `remove` the set's records are orphaned under the same derived prefix.
+    /// let set = map.remove(&1).unwrap();
+    /// assert_eq!(set.len(), 1);
+    /// drop(set);
+    /// map.entry(1).or_insert_nested().insert("d".to_string());
+    /// // The new set counts one element, yet the stale index record still says "c" is present.
+    /// assert_eq!(map[&1].len(), 1);
+    /// assert!(map[&1].contains("c"));
+    /// ```
+    pub fn remove_nested<Q: ?Sized>(&mut self, k: &Q) -> bool
+    where
+        K: Borrow<Q> + BorshDeserialize,
+        V: ClearableStore + BorshDeserialize,
+        Q: BorshSerialize + ToOwned<Owned = K>,
+    {
+        match self.remove(k) {
+            Some(mut child) => {
+                child.clear();
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Removes a key from the map, returning the stored key and value if the
     /// key was previously in the map.
     ///
@@ -623,9 +684,10 @@ where
     /// assert_eq!(count[&1], 1);
     /// assert_eq!(count.get(&8), None);
     /// ```
-    pub fn entry(&mut self, key: K) -> Entry<'_, K, V>
+    pub fn entry(&mut self, key: K) -> Entry<'_, K, V, H>
     where
         K: Clone,
+        H: ToKey,
     {
         Entry::new(self.values.entry(key), &mut self.keys)
     }

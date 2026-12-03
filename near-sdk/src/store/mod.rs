@@ -119,6 +119,16 @@
 //! * [`near_sdk::env::storage_remove`](crate::env::storage_remove)
 //! * [`near_sdk::env::storage_has_key`](crate::env::storage_has_key)
 //!
+//! ## Nesting collections
+//!
+//! Every collection owns a prefix, and contract storage is one flat key space, so a collection
+//! stored inside another collection's value needs a prefix that no other collection can produce.
+//! Never build that prefix by hand from user input such as `format!("items-{account_id}")`.
+//! Instead create nested values with `entry(key).or_insert_nested()`, which derives the child's
+//! prefix from the parent's prefix and the key, and implement [`nested::NestedSdkStore`] for your
+//! own structs that hold collections. Clear a nested collection before removing it from its
+//! parent, or its records stay in storage. See [`nested`] for the layout, cost and rules.
+//!
 //! ## Module's glossary:
 //!
 //! The collections are as follows:
@@ -200,6 +210,14 @@ pub(crate) use self::free_list::FreeList;
 
 /// Storage key hash function types and trait to override map hash functions.
 pub mod key;
+
+/// Nesting collections inside map values with SDK-derived prefixes. See [`nested::NestedSdkStore`].
+pub mod nested;
+pub use self::nested::NestedSdkStore;
+
+/// Emptying a nested collection so it can be removed from its parent. See [`clearable::ClearableStore`].
+pub mod clearable;
+pub use self::clearable::ClearableStore;
 
 pub(crate) const ERR_INCONSISTENT_STATE: &str = "The collection is in an inconsistent state. Did previous smart \
         contract execution terminate unexpectedly?";
