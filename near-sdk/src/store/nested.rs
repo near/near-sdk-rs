@@ -14,9 +14,9 @@
 //! child_prefix = master ++ b"n" ++ sha256(borsh(key))
 //! ```
 //!
-//! where `master` is the parent's own prefix for [`LookupMap`](crate::store::LookupMap), and the
-//! parent's base prefix followed by `b"c"` for [`IterableMap`](crate::store::IterableMap),
-//! [`UnorderedMap`](crate::store::UnorderedMap) and `TreeMap`. The hash fixes the key's
+//! where `master` is the parent's own prefix for [`LookupMap`], and the
+//! parent's base prefix followed by `b"c"` for [`IterableMap`],
+//! [`UnorderedMap`] and `TreeMap`. The hash fixes the key's
 //! contribution at 32 bytes, so no key can be a prefix of another, and the `b"n"` / `b"c"` tags
 //! keep children apart from the parent's own records. User input never becomes a prefix.
 //!
@@ -85,9 +85,9 @@
 //!
 //! # Which parents can nest
 //!
-//! Only maps whose entries have a stable identity: [`LookupMap`](crate::store::LookupMap),
-//! [`IterableMap`](crate::store::IterableMap), [`UnorderedMap`](crate::store::UnorderedMap) and
-//! `TreeMap`. [`Vector`](crate::store::Vector) is not a parent: `swap_remove` reuses indices, so
+//! Only maps whose entries have a stable identity: [`LookupMap`],
+//! [`IterableMap`], [`UnorderedMap`] and
+//! `TreeMap`. [`Vector`] is not a parent: `swap_remove` reuses indices, so
 //! a child derived from an index would be resurrected by a later `push`.
 //!
 //! # Removing nested values
@@ -109,7 +109,7 @@
 //! ```
 //!
 //! Another way is to use `remove_nested`. It is available in default store collections if the
-//! nested type implements [`ClearableStore`](crate::store::ClearableStore).
+//! nested type implements [`ClearableStore`].
 //!
 //! ```
 //! # use near_sdk::store::key::PrefixedSha256;
@@ -122,7 +122,7 @@
 //! }
 //! ```
 //!
-//! [`LookupMap`](crate::store::LookupMap) and [`LookupSet`](crate::store::LookupSet) have no
+//! [`LookupMap`] and [`LookupSet`] have no
 //! `clear`, so they do not implement [`NestedSdkStore`] or [`ClearableStore`] and cannot be
 //! nested directly. Wrap them in a struct if you need one inside a map value, and remember
 //! that its records can never be removed.
