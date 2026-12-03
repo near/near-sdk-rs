@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [5.30.3](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.30.2...near-sdk-v5.30.3) - 2026-12-03
+## [5.31.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.30.2...near-sdk-v5.31.0) - 2026-12-03
+
+### Added
+- add `PrefixedSha256` and better nesting API: ([8435db5](https://github.com/near/near-sdk-rs/commit/8435db51adbd77483e61535a7acd578d144621ff))
 
 ### Fixed
 
@@ -15,7 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
-- Merge commit from fork
 - *(examples)* migrate all example tests from near-workspaces to near-kit + near-sandbox ([#1692](https://github.com/near/near-sdk-rs/pull/1692))
 - centralize shared workspace dependencies ([#1678](https://github.com/near/near-sdk-rs/pull/1678))
 - building with rustc 1.100 updates (no sdk MSRV bump) ([#1689](https://github.com/near/near-sdk-rs/pull/1689))
