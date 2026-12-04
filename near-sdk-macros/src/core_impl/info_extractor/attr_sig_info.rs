@@ -165,9 +165,7 @@ impl AttrSigInfo {
             }
         }
 
-        // Checked here rather than only in the ABI generator, so that non-ABI builds reject the
-        // same input. The documented contract allows one `#[callback_vec]` parameter per method.
-        let second_callback_vec = args
+        let extra_callback_vecs: Vec<Span> = args
             .iter()
             .filter(|arg| {
                 matches!(
@@ -175,13 +173,13 @@ impl AttrSigInfo {
                     BindgenArgType::Callback { ty: CallbackBindgenArgType::ArgVec, .. }
                 )
             })
-            .nth(1);
-        if let Some(arg) = second_callback_vec {
-            return Err(Error::new(
-                arg.original.span(),
-                "A function can only have one #[callback_vec] parameter.",
-            ));
-        }
+            .skip(1)
+            .map(|arg| arg.original.span())
+            .collect();
+        report_spans(
+            &extra_callback_vecs,
+            "A function can only have one #[callback_vec] parameter.",
+        )?;
 
         let (method_kind, returns) = visitor.build()?;
         self_occurrences.extend(args.iter().flat_map(|arg| arg.self_occurrences.iter().copied()));

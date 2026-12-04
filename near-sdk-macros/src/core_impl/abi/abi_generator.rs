@@ -1,4 +1,4 @@
-use proc_macro2::{Span, TokenStream as TokenStream2};
+use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
 use syn::{Attribute, Expr, Lit::Str, Meta::NameValue, MetaNameValue, Type, parse_quote};
 
@@ -147,25 +147,15 @@ impl ImplItemMethodInfo {
                     callbacks.push(generate_abi_type(typ, &arg.serializer_ty));
                 }
                 BindgenArgType::Callback { ty: CallbackBindgenArgType::ArgVec, .. } => {
-                    if callback_vec.is_none() {
-                        let typ = if let Some(vec_type) = utils::extract_vec_type(typ) {
-                            vec_type
-                        } else {
-                            return syn::Error::new_spanned(
-                                &arg.ty,
-                                "Function parameters marked with #[callback_vec] should have type Vec<T>",
-                            )
-                            .into_compile_error();
-                        };
-
-                        callback_vec = Some(self.abi_callback_vec_tokens(typ));
-                    } else {
-                        return syn::Error::new(
-                            Span::call_site(),
-                            "A function can only have one #[callback_vec] parameter.",
+                    // `AttrSigInfo::new` already rejects more than one `#[callback_vec]` parameter.
+                    let Some(typ) = utils::extract_vec_type(typ) else {
+                        return syn::Error::new_spanned(
+                            &arg.ty,
+                            "Function parameters marked with #[callback_vec] should have type Vec<T>",
                         )
-                        .to_compile_error();
-                    }
+                        .into_compile_error();
+                    };
+                    callback_vec = Some(self.abi_callback_vec_tokens(typ));
                 }
             };
         }

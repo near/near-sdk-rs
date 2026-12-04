@@ -123,4 +123,19 @@ mod tests {
         let expected = "A function can only have one #[callback_vec] parameter.";
         assert_eq!(expected, actual.to_string());
     }
+
+    #[test]
+    fn every_extra_callback_vec_argument_is_reported() {
+        let impl_type: Type = syn::parse_str("Hello").unwrap();
+        let mut method: ImplItemMethod = parse_quote! {
+            pub fn method(
+                &self,
+                #[callback_vec] a: Vec<u64>,
+                #[callback_vec] b: Vec<u64>,
+                #[callback_vec] c: Vec<u64>,
+            ) { }
+        };
+        let actual = ImplItemMethodInfo::new(&mut method, None, impl_type).map(|_| ()).unwrap_err();
+        assert_eq!(actual.into_iter().count(), 2);
+    }
 }
