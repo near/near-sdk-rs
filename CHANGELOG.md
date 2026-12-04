@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.31.1](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.31.0...near-sdk-v5.31.1) - 2026-12-04
+
+### Fixed
+
+- *(macros)* reject a second #[callback_vec] parameter in every build ([#1695](https://github.com/near/near-sdk-rs/pull/1695))
+
 ## [5.31.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.30.2...near-sdk-v5.31.0) - 2026-12-03
 
 ### Added
