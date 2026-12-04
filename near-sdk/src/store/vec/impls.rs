@@ -3,6 +3,8 @@ use borsh::{BorshDeserialize, BorshSerialize};
 use super::iter::{Iter, IterMut};
 use super::{ERR_INDEX_OUT_OF_BOUNDS, Vector};
 use crate::env;
+use crate::store::clearable::ClearableStore;
+use crate::store::nested::NestedSdkStore;
 
 impl<T> Drop for Vector<T>
 where
@@ -68,5 +70,24 @@ where
 {
     fn index_mut(&mut self, index: u32) -> &mut Self::Output {
         self.get_mut(index).unwrap_or_else(|| env::panic_str(ERR_INDEX_OUT_OF_BOUNDS))
+    }
+}
+
+impl<T> NestedSdkStore for Vector<T>
+where
+    T: BorshSerialize,
+{
+    fn new_nested(prefix: Vec<u8>) -> Self {
+        Self::new(prefix)
+    }
+}
+
+impl<T> ClearableStore for Vector<T>
+where
+    T: BorshSerialize,
+{
+    /// Deletes every element record. Same as [`Vector::clear`].
+    fn clear(&mut self) {
+        self.clear();
     }
 }

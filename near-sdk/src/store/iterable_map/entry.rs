@@ -1,8 +1,9 @@
 use crate::env;
+use crate::store::nested::{NestedSdkStore, NestedSdkStoreWithParam};
 use borsh::{BorshDeserialize, BorshSerialize};
 
 use super::ValueAndIndex;
-use crate::store::key::ToKey;
+use crate::store::key::{NestableToKey, ToKey};
 use crate::store::{ERR_INCONSISTENT_STATE, IterableMap, LookupMap, Vector};
 
 /// A view into a single entry in the map, which can be vacant or occupied.
@@ -130,6 +131,105 @@ where
             Self::Vacant(entry) => {
                 let value = default(entry.key());
                 entry.insert(value)
+            }
+        }
+    }
+
+    /// Ensures a value is in the entry by creating a nested collection with a derived prefix if
+    /// empty, and returns a mutable reference to the value in the entry.
+    ///
+    /// The child's prefix is based on the [`NestableToKey::nested_prefix`] implementation:
+    /// `base_prefix + b"c" + b"n" + nestable_to_key_hasher(borsh(key))`.
+    /// The `b"c"` namespace sits next to the keys vector (`b"v"`) and the values map (`b"m"`),
+    /// so children can never meet the map's own records whatever hasher the map uses. See
+    /// [`store::nested`](crate::store::nested) for the layout, the cost, and how to remove a
+    /// nested value safely.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use near_sdk::store::{IterableMap, Vector, key::PrefixedSha256};
+    ///
+    /// let mut map: IterableMap<u32, Vector<String>, PrefixedSha256> = IterableMap::with_hasher(b"m");
+    /// map.entry(1).or_insert_nested().push("a".to_string());
+    /// map.entry(1).or_insert_nested().push("b".to_string());
+    /// assert_eq!(map[&1].len(), 2);
+    /// assert_eq!(map.len(), 1);
+    /// ```
+    pub fn or_insert_nested(self) -> &'a mut V
+    where
+        V: NestedSdkStore,
+        H: NestableToKey,
+    {
+        match self {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => {
+                // child prefix: `base + b"c" + b"n" + nestable_to_key_hasher(borsh(key))`
+                let prefix = H::nested_prefix(e.children_prefix(), e.key());
+                e.insert(V::new_nested(prefix))
+            }
+        }
+    }
+
+    /// Ensures a value is in the entry by creating a nested value from a derived prefix and
+    /// `param` if empty, and returns a mutable reference to the value in the entry.
+    ///
+    /// Use this instead of [`or_insert_nested`](Self::or_insert_nested) when the value cannot be
+    /// built from a prefix alone, for example a struct with an owner field. The prefix is derived
+    /// exactly as in `or_insert_nested`.
+    ///
+    /// `param` is used only when the entry is vacant. If the key already holds a value, that
+    /// value is returned unchanged and `param` is ignored, so do not assume the returned value
+    /// was built from the `param` you passed.
+    ///
+    /// `param` only initializes plain fields. It never takes part in a storage key; see the
+    /// contract on [`NestedSdkStoreWithParam`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use near_sdk::store::key::PrefixedSha256;
+    /// use near_sdk::store::{IterableSet, IterableMap};
+    /// use near_sdk::store::nested::NestedSdkStoreWithParam;
+    /// use near_sdk::borsh::{BorshSerialize, BorshDeserialize};
+    ///
+    /// #[derive(BorshDeserialize, BorshSerialize)]
+    /// struct Account {
+    ///     owner: String,
+    ///     keys: IterableSet<u32, PrefixedSha256>,
+    /// }
+    ///
+    /// impl NestedSdkStoreWithParam for Account {
+    ///     type Param = str;
+    ///
+    ///     fn new_nested_with_param(prefix: Vec<u8>, param: &str) -> Self {
+    ///         Self {
+    ///             owner: param.to_string(),
+    ///             keys: IterableSet::with_hasher([prefix.as_slice(), &[0]].concat()),
+    ///         }
+    ///     }
+    ///
+    /// }
+    ///
+    /// let mut map: IterableMap<u32, Account, PrefixedSha256> = IterableMap::with_hasher(b"m");
+    /// map.entry(1).or_insert_nested_with_param("alice").keys.insert(7);
+    /// // The entry exists now, so the parameter is ignored.
+    /// map.entry(1).or_insert_nested_with_param("bob").keys.insert(8);
+    /// assert_eq!(map.len(), 1);
+    /// assert_eq!(map[&1].owner, "alice");
+    /// assert_eq!(map[&1].keys.len(), 2);
+    /// ```
+    pub fn or_insert_nested_with_param(self, param: &V::Param) -> &'a mut V
+    where
+        V: NestedSdkStoreWithParam,
+        H: NestableToKey,
+    {
+        match self {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => {
+                // child prefix: `base + b"c" + b"n" + nestable_to_key_hasher(borsh(key))`
+                let prefix = H::nested_prefix(e.children_prefix(), e.key());
+                e.insert(V::new_nested_with_param(prefix, param))
             }
         }
     }
@@ -403,6 +503,12 @@ where
     /// through the `VacantEntry`.
     pub fn key(&self) -> &K {
         &self.key
+    }
+
+    /// The namespace nested values are derived under: the map's base prefix followed by `b"c"`.
+    /// The values map lives under `base + b"m"`, so the base is that prefix minus its last byte.
+    pub(crate) fn children_prefix(&self) -> Vec<u8> {
+        crate::store::nested::prefix_replace_last_with(&self.values.prefix, b'c')
     }
 
     /// Take ownership of the key.
