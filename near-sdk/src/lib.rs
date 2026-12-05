@@ -1070,15 +1070,22 @@ compile_error!(
 /// - It can't be reached by a function call, so `ContractExt` has no method for it, and an
 ///   `#[ext_contract]` trait can't declare it.
 ///
-/// Prefer `#[serializer(borsh)]` arguments, or read [`env::input`] in a method with none. A node
-/// that passes the call on can pad or reorder a JSON payload without changing its meaning, and
-/// the contract pays for the longer call. Borsh arguments reject trailing bytes.
+/// Sign the exact bytes the method receives: take the signed request as borsh bytes next to its
+/// signature, check the signature over those bytes, then decode them. A node that passes the
+/// call on can reword the input without changing its meaning, such as the whitespace or key
+/// order of JSON, or the entry order of a map in borsh. With the signature over the exact bytes,
+/// a reworded call fails the check and nobody pays. Otherwise the contract accepts it, pays for
+/// the longer call, and the sender can't find the call by its id. Prefer borsh to JSON for the
+/// arguments: it is smaller, and `#[serializer(borsh)]` arguments reject trailing bytes.
 ///
 /// ```rust
 /// use near_sdk::{env, near, require, AccountId, NearToken, PanicOnDefault, Promise};
 ///
+/// /// What the key holder signs.
 /// #[near(serializers = [borsh])]
 /// pub struct Request {
+///     chain_id: String,
+///     wallet_id: AccountId,
 ///     nonce: u64,
 ///     expires_at: u64,
 ///     receiver_id: AccountId,
@@ -1096,12 +1103,14 @@ compile_error!(
 /// impl Wallet {
 ///     pub fn __external_call(
 ///         &mut self,
-///         #[serializer(borsh)] request: Request,
+///         #[serializer(borsh)] request: Vec<u8>,
 ///         #[serializer(borsh)] signature: [u8; 64],
 ///     ) -> Promise {
-///         let signed = (env::chain_id(), env::current_account_id(), &request);
-///         let message = near_sdk::borsh::to_vec(&signed).unwrap();
-///         require!(env::ed25519_verify(&signature, message, &self.public_key), "bad signature");
+///         require!(env::ed25519_verify(&signature, &request, &self.public_key), "bad signature");
+///         let request: Request = near_sdk::borsh::from_slice(&request)
+///             .unwrap_or_else(|_| env::panic_str("malformed request"));
+///         require!(request.chain_id == env::chain_id(), "wrong chain");
+///         require!(request.wallet_id == env::current_account_id(), "wrong wallet");
 ///         require!(request.nonce > self.nonce, "nonce already used");
 ///         require!(env::block_timestamp() < request.expires_at, "request expired");
 ///         self.nonce = request.nonce;
