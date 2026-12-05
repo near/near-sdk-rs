@@ -1,5 +1,6 @@
 use crate::ItemImplInfo;
 use crate::core_impl::ext::generate_ext_function_wrappers;
+use crate::core_impl::info_extractor::is_external_call_method;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::ToTokens;
 use syn::{Ident, spanned::Spanned};
@@ -18,7 +19,11 @@ impl ItemImplInfo {
         match syn::parse::<Ident>(self.ty.to_token_stream().into()) {
             Ok(n) => generate_ext_function_wrappers(
                 &n,
-                self.methods.iter().map(|m| &m.attr_signature_info),
+                self.methods
+                    .iter()
+                    .map(|m| &m.attr_signature_info)
+                    // A function call to `__external_call` always fails, so `ext()` offers none.
+                    .filter(|info| !is_external_call_method(info)),
             ),
             Err(e) => syn::Error::new(self.ty.span(), e).to_compile_error(),
         }

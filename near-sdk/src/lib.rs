@@ -1050,6 +1050,71 @@ compile_error!(
 ///
 /// The optional `max_bytes` parameter limits the maximum size of each callback result.
 ///
+/// ## `__external_call` (the method an external contract call runs)
+///
+/// An external contract call ([NEP-667]) carries no signer, key or signature. It runs the
+/// contract's `__external_call`, and a clean return accepts the call: the contract pays for the
+/// gas of the run and of the promises it makes. A panic refuses the call, and nobody pays. The
+/// protocol checks nothing else, so the method must authenticate its input itself, usually with
+/// a signature over the chain id, the contract id, a nonce and an expiry. It must also keep the
+/// nonce in state, so that a resent copy of an accepted call is refused. Otherwise anyone can
+/// spend the contract's balance.
+///
+/// The run differs from an ordinary call:
+/// - It has no predecessor and no promise results, so `#[private]` and callback parameters are
+///   compile errors on `__external_call`.
+/// - It declares no gas, so gas weights are ignored. Give each cross-contract call static gas,
+///   with `with_static_gas` on an `ext()` builder, or the runtime refuses the whole call.
+/// - [`env::signer_account_pk`] aborts, in the run and in every receipt its promises lead to.
+///   [`env::prepaid_gas`], [`env::random_seed`] and yield creation abort in the run.
+/// - It can't be reached by a function call, so `ContractExt` has no method for it, and an
+///   `#[ext_contract]` trait can't declare it.
+///
+/// Prefer `#[serializer(borsh)]` arguments, or read [`env::input`] in a method with none. A node
+/// that passes the call on can pad or reorder a JSON payload without changing its meaning, and
+/// the contract pays for the longer call. Borsh arguments reject trailing bytes.
+///
+/// ```rust
+/// use near_sdk::{env, near, require, AccountId, NearToken, PanicOnDefault, Promise};
+///
+/// #[near(serializers = [borsh])]
+/// pub struct Request {
+///     nonce: u64,
+///     expires_at: u64,
+///     receiver_id: AccountId,
+///     amount: NearToken,
+/// }
+///
+/// #[near(contract_state)]
+/// #[derive(PanicOnDefault)]
+/// pub struct Wallet {
+///     public_key: [u8; 32],
+///     nonce: u64,
+/// }
+///
+/// #[near]
+/// impl Wallet {
+///     pub fn __external_call(
+///         &mut self,
+///         #[serializer(borsh)] request: Request,
+///         #[serializer(borsh)] signature: [u8; 64],
+///     ) -> Promise {
+///         let signed = (env::chain_id(), env::current_account_id(), &request);
+///         let message = near_sdk::borsh::to_vec(&signed).unwrap();
+///         require!(env::ed25519_verify(&signature, message, &self.public_key), "bad signature");
+///         require!(request.nonce > self.nonce, "nonce already used");
+///         require!(env::block_timestamp() < request.expires_at, "request expired");
+///         self.nonce = request.nonce;
+///         Promise::new(request.receiver_id).transfer(request.amount)
+///     }
+/// }
+/// ```
+///
+/// Unit tests can run the method as an external call with
+/// `VMContextBuilder::origin(CallOrigin::ExternalCall)`.
+///
+/// [NEP-667]: https://github.com/near/NEPs/pull/667
+///
 /// ## `#[near(event_json(...))]` (annotates enums)
 ///
 /// By passing `event_json` as an argument `near` will generate the relevant code to format events
