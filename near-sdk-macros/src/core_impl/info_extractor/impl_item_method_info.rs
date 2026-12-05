@@ -25,6 +25,7 @@ impl ImplItemMethodInfo {
         if impl_trait.is_some() || matches!(original.vis, Visibility::Public(_)) {
             let source_type = &struct_type.to_token_stream();
             let attr_signature_info = AttrSigInfo::new(attrs, sig, source_type)?;
+            super::check_external_call_method(&attr_signature_info)?;
             Ok(Some(Self { attr_signature_info, struct_type, impl_trait }))
         } else {
             Ok(None)

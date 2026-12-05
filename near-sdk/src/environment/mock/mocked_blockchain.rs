@@ -1,7 +1,7 @@
 use super::Receipt;
 use crate::VMContext;
 use crate::mock::MockAction;
-use crate::test_utils::VMContextBuilder;
+use crate::test_utils::{CallOrigin, VMContextBuilder};
 use crate::types::{NearToken, PromiseResult};
 use near_parameters::{RuntimeConfigStore, RuntimeFeesConfig};
 use near_primitives::gas::Gas;
@@ -162,10 +162,32 @@ fn sdk_context_to_vm_context(
     context: VMContext,
     promise_results: std::sync::Arc<[VmPromiseResult]>,
 ) -> near_vm_runner::logic::VMContext {
+    use near_vm_runner::logic::ExecutionMode;
+
+    let execution_mode = match (context.view_config, context.origin) {
+        (Some(_), CallOrigin::ExternalCall) => {
+            panic!("a context can't be both a view call and an external call")
+        }
+        (Some(view_config), _) => ExecutionMode::View(view_config),
+        (None, CallOrigin::ExternalCall) => {
+            // nearcore refuses such a call before the run, with `DepositInExternalCall`.
+            assert!(
+                context.attached_deposit.is_zero(),
+                "an external call can't have an attached deposit"
+            );
+            ExecutionMode::External { fee_gas: Gas::ZERO }
+        }
+        (None, _) => ExecutionMode::Internal,
+    };
+    // No access key signed an external call, nor any receipt in the chain of calls it started.
+    let signer_account_pk = match context.origin {
+        CallOrigin::ExternalCall | CallOrigin::ExternalCallChain => None,
+        _ => Some(context.signer_account_pk.into_bytes()),
+    };
     near_vm_runner::logic::VMContext {
         current_account_id: context.current_account_id.as_str().parse().unwrap(),
         signer_account_id: context.signer_account_id.as_str().parse().unwrap(),
-        signer_account_pk: context.signer_account_pk.into_bytes(),
+        signer_account_pk,
         predecessor_account_id: context.predecessor_account_id.as_str().parse().unwrap(),
         input: context.input,
         block_height: context.block_index,
@@ -177,7 +199,7 @@ fn sdk_context_to_vm_context(
         attached_deposit: context.attached_deposit,
         prepaid_gas: Gas::from_gas(context.prepaid_gas.as_gas()),
         random_seed: context.random_seed.to_vec(),
-        view_config: context.view_config,
+        execution_mode,
         output_data_receivers: context
             .output_data_receivers
             .into_iter()
@@ -310,6 +332,22 @@ mod mock_chain {
             let mut mem = Mem::new(b.max_total_log_length);
             f(&mut b.ctx, &mut mem).unwrap()
         })
+    }
+
+    /// Panics on a function call promise with no static gas in an external call.
+    ///
+    /// An external call has no prepaid gas to split by weight, so each function call gets only
+    /// its static gas, and nearcore refuses the whole call after the run if one has none
+    /// (`FunctionCallZeroAttachedGas`). A contract's `ext()` calls attach no static gas unless
+    /// told to, so this is the usual mistake; the mock reports it where it is made.
+    fn reject_zero_gas_in_external_call(gas: u64) {
+        let external = crate::mock::with_mocked_blockchain(|b| b.fixture.context.is_external());
+        if external && gas == 0 {
+            panic!(
+                "FunctionCallZeroAttachedGas: an external call ignores gas weights, so a \
+                 function call promise needs static gas (e.g. `with_static_gas`)"
+            );
+        }
     }
 
     /// A u128 argument (a balance) is read from guest memory as 16 little-endian bytes.
@@ -676,6 +714,7 @@ mod mock_chain {
         amount_ptr: u64,
         gas: u64,
     ) -> u64 {
+        reject_zero_gas_in_external_call(gas);
         host_call(|ctx, m| {
             let account_id = m.copy_in(account_id_len, account_id_ptr);
             let function_name = m.copy_in(function_name_len, function_name_ptr);
@@ -707,6 +746,7 @@ mod mock_chain {
         amount_ptr: u64,
         gas: u64,
     ) -> u64 {
+        reject_zero_gas_in_external_call(gas);
         host_call(|ctx, m| {
             let account_id = m.copy_in(account_id_len, account_id_ptr);
             let function_name = m.copy_in(function_name_len, function_name_ptr);
@@ -997,6 +1037,7 @@ mod mock_chain {
         amount_ptr: u64,
         gas: u64,
     ) {
+        reject_zero_gas_in_external_call(gas);
         host_call(|ctx, m| {
             let function_name = m.copy_in(function_name_len, function_name_ptr);
             let arguments = m.copy_in(arguments_len, arguments_ptr);
@@ -1025,6 +1066,7 @@ mod mock_chain {
         gas: u64,
         weight: u64,
     ) {
+        reject_zero_gas_in_external_call(gas);
         host_call(|ctx, m| {
             let function_name = m.copy_in(function_name_len, function_name_ptr);
             let arguments = m.copy_in(arguments_len, arguments_ptr);
@@ -1755,5 +1797,159 @@ mod tests {
                 }
             );
         }
+    }
+}
+
+/// The host functions in an external contract call (NEP-667) and in the receipts it leads to.
+#[cfg(test)]
+mod external_call_tests {
+    use crate::test_utils::{CallOrigin, VMContextBuilder, accounts, get_created_receipts};
+    use crate::{Gas, GasWeight, NearToken, Promise, env, testing_env};
+
+    fn external_call() {
+        testing_env!(VMContextBuilder::new().origin(CallOrigin::ExternalCall).build());
+    }
+
+    fn external_call_chain() {
+        testing_env!(
+            VMContextBuilder::new()
+                .signer_account_id(accounts(2))
+                .predecessor_account_id(accounts(3))
+                .origin(CallOrigin::ExternalCallChain)
+                .build()
+        );
+    }
+
+    #[test]
+    fn external_call_signer_is_contract() {
+        external_call();
+        assert_eq!(env::signer_account_id(), env::current_account_id());
+        assert_eq!(env::attached_deposit(), NearToken::from_yoctonear(0));
+    }
+
+    #[test]
+    #[should_panic(expected = "ProhibitedInExternalCall")]
+    fn external_call_has_no_predecessor() {
+        external_call();
+        env::predecessor_account_id();
+    }
+
+    #[test]
+    #[should_panic(expected = "ProhibitedInExternalCall")]
+    fn external_call_has_no_signer_pk() {
+        external_call();
+        env::signer_account_pk();
+    }
+
+    #[test]
+    #[should_panic(expected = "ProhibitedInExternalCall")]
+    fn external_call_has_no_prepaid_gas() {
+        external_call();
+        env::prepaid_gas();
+    }
+
+    #[test]
+    #[should_panic(expected = "ProhibitedInExternalCall")]
+    fn external_call_has_no_random_seed() {
+        external_call();
+        env::random_seed();
+    }
+
+    #[test]
+    #[should_panic(expected = "ProhibitedInExternalCall")]
+    fn external_call_cannot_yield() {
+        external_call();
+        env::promise_yield_create_id("on_resume", [], Gas::from_tgas(5), GasWeight(0));
+    }
+
+    #[test]
+    #[should_panic(expected = "ProhibitedInExternalCall")]
+    fn external_call_cannot_yield_with_id() {
+        external_call();
+        env::promise_yield_create_with_id(
+            "on_resume",
+            [],
+            NearToken::from_yoctonear(0),
+            Gas::from_tgas(5),
+            GasWeight(0),
+            &[7; 32],
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "an external call can't have an attached deposit")]
+    fn external_call_rejects_deposit() {
+        testing_env!(
+            VMContextBuilder::new()
+                .attached_deposit(NearToken::from_yoctonear(1))
+                .origin(CallOrigin::ExternalCall)
+                .build()
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "both a view call and an external call")]
+    fn external_call_is_not_a_view() {
+        testing_env!(
+            VMContextBuilder::new().is_view(true).origin(CallOrigin::ExternalCall).build()
+        );
+    }
+
+    /// Gas weights are ignored in an external call, so `ext()`'s default of no static gas would
+    /// get the whole call refused.
+    #[test]
+    #[should_panic(expected = "FunctionCallZeroAttachedGas")]
+    fn external_call_rejects_weight_only_gas() {
+        external_call();
+        let _ = Promise::new(accounts(1)).function_call_weight(
+            "ping",
+            vec![],
+            NearToken::from_yoctonear(0),
+            Gas::from_gas(0),
+            GasWeight(1),
+        );
+    }
+
+    #[test]
+    fn external_call_promises_with_static_gas() {
+        external_call();
+        let promise = Promise::new(accounts(1)).function_call_weight(
+            "ping",
+            vec![],
+            NearToken::from_yoctonear(0),
+            Gas::from_tgas(5),
+            GasWeight(1),
+        );
+        drop(promise);
+        assert_eq!(get_created_receipts().len(), 1);
+    }
+
+    /// Outside an external call a weight alone is fine: the unused gas is split by weight.
+    #[test]
+    fn weight_only_gas_outside_external_call() {
+        testing_env!(VMContextBuilder::new().build());
+        drop(Promise::new(accounts(1)).function_call_weight(
+            "ping",
+            vec![],
+            NearToken::from_yoctonear(0),
+            Gas::from_gas(0),
+            GasWeight(1),
+        ));
+        assert_eq!(get_created_receipts().len(), 1);
+    }
+
+    #[test]
+    fn external_call_chain_keeps_signer_and_predecessor() {
+        external_call_chain();
+        assert_eq!(env::signer_account_id(), accounts(2));
+        assert_eq!(env::predecessor_account_id(), accounts(3));
+        assert_eq!(env::prepaid_gas(), Gas::from_tgas(1_000));
+    }
+
+    #[test]
+    #[should_panic(expected = "ProhibitedInExternalCall")]
+    fn external_call_chain_has_no_signer_pk() {
+        external_call_chain();
+        env::signer_account_pk();
     }
 }
