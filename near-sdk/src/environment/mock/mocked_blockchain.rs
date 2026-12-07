@@ -175,6 +175,11 @@ fn sdk_context_to_vm_context(
                 context.attached_deposit.is_zero(),
                 "an external call can't have an attached deposit"
             );
+            assert!(promise_results.is_empty(), "an external call has no promise results");
+            assert!(
+                context.output_data_receivers.is_empty(),
+                "an external call has no output data receivers"
+            );
             ExecutionMode::External { fee_gas: Gas::ZERO }
         }
         (None, _) => ExecutionMode::Internal,
@@ -1885,6 +1890,26 @@ mod external_call_tests {
                 .origin(CallOrigin::ExternalCall)
                 .build()
         );
+    }
+
+    #[test]
+    #[should_panic(expected = "an external call has no promise results")]
+    fn external_call_rejects_promise_results() {
+        testing_env!(
+            VMContextBuilder::new().origin(CallOrigin::ExternalCall).build(),
+            crate::test_vm_config(),
+            near_parameters::RuntimeFeesConfig::test(),
+            Default::default(),
+            vec![crate::PromiseResult::Successful(vec![])],
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "an external call has no output data receivers")]
+    fn external_call_rejects_output_data_receivers() {
+        let mut context = VMContextBuilder::new().origin(CallOrigin::ExternalCall).build();
+        context.output_data_receivers = vec![accounts(1)];
+        testing_env!(context);
     }
 
     #[test]

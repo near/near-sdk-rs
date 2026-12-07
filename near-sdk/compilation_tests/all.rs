@@ -50,4 +50,7 @@ fn compilation_tests() {
     t.compile_fail("compilation_tests/external_call_callback.rs");
     t.compile_fail("compilation_tests/external_call_ext_contract.rs");
     t.compile_fail("compilation_tests/external_call_no_ext.rs");
+    t.compile_fail("compilation_tests/external_call_init.rs");
+    t.compile_fail("compilation_tests/external_call_init_ignore_state.rs");
+    t.compile_fail("compilation_tests/external_call_not_pub.rs");
 }

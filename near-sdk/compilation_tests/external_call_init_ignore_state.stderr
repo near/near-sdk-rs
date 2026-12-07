@@ -1,0 +1,5 @@
+error: `__external_call` can't be `#[init]`: it runs on every external call, after the state init.
+  --> compilation_tests/external_call_init_ignore_state.rs:12:12
+   |
+12 |     pub fn __external_call() -> Self {
+   |            ^^^^^^^^^^^^^^^

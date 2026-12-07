@@ -28,6 +28,7 @@ impl ImplItemMethodInfo {
             super::check_external_call_method(&attr_signature_info)?;
             Ok(Some(Self { attr_signature_info, struct_type, impl_trait }))
         } else {
+            super::check_external_call_visibility(&sig.ident)?;
             Ok(None)
         }
     }

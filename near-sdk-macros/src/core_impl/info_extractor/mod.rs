@@ -29,7 +29,10 @@ pub use init_attr::InitAttr;
 mod visitor;
 
 mod external_call;
-pub use external_call::{check_external_call_method, check_not_called, is_external_call_method};
+pub use external_call::{
+    check_external_call_method, check_external_call_visibility, check_not_called,
+    is_external_call_method,
+};
 
 pub use item_impl_info::ItemImplInfo;
 
