@@ -17,7 +17,8 @@ use serde_with::base64::Base64;
 /// already validated. Wrapping bytes in this type does not validate them. Non-canonical bytes must
 /// be rejected, not silently normalized to another id.
 /// Code forwarding a state init (a factory, relayer or wallet contract) must preserve the bytes.
-/// Opaque forwarding also works for versions this crate predates; local validation does not.
+/// Opaque forwarding also works for versions this crate predates, and so does validation in
+/// contracts, which asks the host; off-chain validation does not.
 ///
 /// Mirrors nearcore's `near_primitives_core::universal_state_init::RawStateInit`: borsh writes a
 /// `u32` length prefix and the bytes (how the action carries it as a field), and JSON is a single
@@ -211,7 +212,8 @@ impl From<UniversalStateInitV1> for RawStateInit {
 ///
 /// Mirrors nearcore's `near_primitives_core::universal_state_init::StateInitError`. The host
 /// function `universal_state_init_to_account_id` reports these as exit statuses `1` and `2`, and
-/// [`RawStateInit::validate_canonical`] returns them for the versions this crate knows.
+/// [`RawStateInit::validate_canonical`] returns them: from the host in contracts, from a local
+/// check that knows only this crate's versions elsewhere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StateInitError {
     /// The bytes do not decode into a `UniversalStateInit`: malformed, truncated, trailing
