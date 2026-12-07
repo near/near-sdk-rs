@@ -45,14 +45,14 @@ Inflector = { version = "0.11.4", default-features = false }
 insta = "1.39.0"
 near-abi = "0.4.0"
 near-account-id = "3"
-near-crypto = { version = "0.39.0-rc.1", default-features = false }
+near-crypto = { version = "0.39.0", default-features = false }
 near-crypto-hash = { path = "near-crypto-hash", version = "~0.2.0" }
 near-digest = { path = "near-digest", version = "0.1.6" }
 near-gas = "0.3"
 near-global-contracts = { path = "near-global-contracts", version = "~0.3.5" }
-near-parameters = "0.39.0-rc.1"
-near-primitives = "0.39.0-rc.1"
-near-primitives-core = "0.39.0-rc.1"
+near-parameters = "0.39.0"
+near-primitives = "0.39.0"
+near-primitives-core = "0.39.0"
 near-rng = "0.1.1"
 # For dev-dependencies only: this path-only entry has no `version`, so using it
 # from a published crate's `[dependencies]` would fail at `cargo publish` time.
@@ -62,7 +62,7 @@ near-sdk-env = { path = "near-sdk-env", version = "~0.1.10" }
 near-sdk-macros = { path = "near-sdk-macros", version = "~5.31.0" }
 near-sys = { path = "near-sys", version = "~0.4.2" }
 near-token = "0.3"
-near-vm-runner = { version = "0.39.0-rc.1", default-features = false }
+near-vm-runner = { version = "0.39.0", default-features = false }
 near-workspaces = "0.24.0"
 object = { version = "0.40", default-features = false }
 once_cell = { version = "1.17", default-features = false }
