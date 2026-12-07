@@ -114,10 +114,10 @@ impl RawStateInit {
     /// costs one hash.
     ///
     /// Only use it on bytes you encoded yourself (from a [`UniversalStateInit`], which always
-    /// encodes canonically) or already checked with
-    /// [`try_derive_account_id`](Self::try_derive_account_id). For malformed or non-canonical
-    /// bytes it still returns an id, but the chain rejects those bytes and no valid state init
-    /// hashes to that id, so the account can never be created and anything sent to it is lost.
+    /// encodes canonically) or already checked with `try_derive_account_id` (requires `borsh`).
+    /// For malformed or non-canonical bytes it still returns an id, but the chain rejects those
+    /// bytes and no valid state init hashes to that id, so the account can never be created and
+    /// anything sent to it is lost.
     ///
     /// [`near_digest::sha3::Sha3_256`] is the `sha3_256` host function in contract builds
     /// (`--cfg near`, set by `cargo-near`) and pure Rust elsewhere, with identical output.
@@ -212,8 +212,8 @@ impl From<UniversalStateInitV1> for RawStateInit {
 ///
 /// Mirrors nearcore's `near_primitives_core::universal_state_init::StateInitError`. The host
 /// function `universal_state_init_to_account_id` reports these as exit statuses `1` and `2`, and
-/// [`RawStateInit::validate_canonical`] returns them: from the host in contracts, from a local
-/// check that knows only this crate's versions elsewhere.
+/// `RawStateInit::validate_canonical` (requires `borsh`) returns them: from the host in contracts,
+/// from a local check that knows only this crate's versions elsewhere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StateInitError {
     /// The bytes do not decode into a `UniversalStateInit`: malformed, truncated, trailing
