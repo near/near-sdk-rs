@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.32.0](https://github.com/near/near-sdk-rs/compare/near-contract-standards-v5.31.0...near-contract-standards-v5.32.0) - 2026-12-08
+
+### Fixed
+
+- *(nft)* include authorized_id in nft_transfer event when an approved account transfers ([#1701](https://github.com/near/near-sdk-rs/pull/1701))
+- *(contract-standards)* make impl_fungible_token_storage compile again ([#1703](https://github.com/near/near-sdk-rs/pull/1703))
+
 ## [5.30.3](https://github.com/near/near-sdk-rs/compare/near-contract-standards-v5.30.2...near-contract-standards-v5.30.3) - 2026-12-03
 
 ### Other
