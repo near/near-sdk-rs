@@ -1,0 +1,8 @@
+error[E0599]: no method named `__external_call` found for struct `WalletExt` in the current scope
+  --> compilation_tests/external_call_no_ext.rs:14:46
+   |
+ 6 | #[near(contract_state)]
+   | ----------------------- method `__external_call` not found for this struct
+...
+14 |         Self::ext(env::current_account_id()).__external_call();
+   |                                              ^^^^^^^^^^^^^^^ method not found in `WalletExt`

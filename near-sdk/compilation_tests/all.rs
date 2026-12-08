@@ -45,4 +45,12 @@ fn compilation_tests() {
     t.pass("compilation_tests/types.rs");
     t.compile_fail("compilation_tests/nested_near_error.rs");
     t.pass("compilation_tests/allow_attr_forwarding.rs");
+    t.pass("compilation_tests/external_call.rs");
+    t.compile_fail("compilation_tests/external_call_private.rs");
+    t.compile_fail("compilation_tests/external_call_callback.rs");
+    t.compile_fail("compilation_tests/external_call_ext_contract.rs");
+    t.compile_fail("compilation_tests/external_call_no_ext.rs");
+    t.compile_fail("compilation_tests/external_call_init.rs");
+    t.compile_fail("compilation_tests/external_call_init_ignore_state.rs");
+    t.compile_fail("compilation_tests/external_call_not_pub.rs");
 }

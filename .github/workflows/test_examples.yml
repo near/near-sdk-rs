@@ -35,6 +35,7 @@ jobs:
             nested-collections,
             nested-migration-full,
             nested-migration-lazy,
+            external-call-wallet,
           ]
     steps:
       - uses: actions/checkout@v4

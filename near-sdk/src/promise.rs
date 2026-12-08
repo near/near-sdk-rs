@@ -703,6 +703,10 @@ impl Promise {
     /// A low-level interface for making a function call to the account that this promise acts on.
     /// unlike [`Promise::function_call`], this function accepts a weight to use relative unused gas
     /// on this function call at the end of the scheduling method execution.
+    ///
+    /// In an external contract call's `__external_call` the weight is ignored and the call gets
+    /// only `gas`, which must then be nonzero.
+    ///
     /// Uses low-level [`crate::env::promise_batch_action_function_call_weight`]
     pub fn function_call_weight(
         self,

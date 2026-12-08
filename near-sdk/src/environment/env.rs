@@ -252,6 +252,9 @@ pub fn current_global_contract_id() -> Option<GlobalContractId> {
 
 /// The account id that will receive the refund if the contract panics.
 ///
+/// In the `__external_call` run of an external contract call
+/// ([NEP-667](https://github.com/near/NEPs/pull/667)), this is the contract itself.
+///
 /// # Examples
 /// ```
 /// use near_sdk::env::refund_to_account_id;
@@ -268,6 +271,9 @@ pub fn refund_to_account_id() -> AccountId {
 /// The id of the account that either signed the original transaction or issued the initial
 /// cross-contract call.
 ///
+/// In an external contract call ([NEP-667]) and in every receipt its promises lead to, this is
+/// the contract that accepted the call.
+///
 /// # Examples
 /// ```
 /// use near_sdk::env::signer_account_id;
@@ -276,6 +282,8 @@ pub fn refund_to_account_id() -> AccountId {
 ///
 /// assert_eq!(signer_account_id(), "bob.near".parse::<AccountId>().unwrap());
 /// ```
+///
+/// [NEP-667]: https://github.com/near/NEPs/pull/667
 pub fn signer_account_id() -> AccountId {
     maybe_cached!(AccountId: {
         assert_valid_account_id(method_into_register(sys::signer_account_id))
@@ -283,6 +291,13 @@ pub fn signer_account_id() -> AccountId {
 }
 
 /// The public key of the account that did the signing.
+///
+/// # Panics
+///
+/// Aborts with `ProhibitedInExternalCall` in an external contract call ([NEP-667]) and in every
+/// receipt its promises lead to, at any depth, since no key signed them. A contract can be
+/// reached by such a chain without knowing it, so code that must not fail, such as a callback,
+/// should not read the signer key. Aborts with `ProhibitedInView` in a view call.
 ///
 /// # Examples
 /// ```
@@ -292,6 +307,8 @@ pub fn signer_account_id() -> AccountId {
 /// let pk = PublicKey::from_parts(near_sdk::CurveType::ED25519, vec![0; 32]).unwrap();
 /// assert_eq!(signer_account_pk(), pk);
 /// ```
+///
+/// [NEP-667]: https://github.com/near/NEPs/pull/667
 pub fn signer_account_pk() -> PublicKey {
     maybe_cached!(PublicKey: {
         PublicKey::try_from(method_into_register(sys::signer_account_pk))
@@ -302,6 +319,12 @@ pub fn signer_account_pk() -> PublicKey {
 /// The id of the account that was the previous contract in the chain of cross-contract calls.
 /// If this is the first contract, it is equal to `signer_account_id`.
 ///
+/// # Panics
+///
+/// Aborts with `ProhibitedInExternalCall` in the `__external_call` run of an external contract
+/// call ([NEP-667]), which has no predecessor. This includes `#[private]` checks. The receipts
+/// that call's promises lead to have the contract as their predecessor, as usual.
+///
 /// # Examples
 /// ```
 /// use near_sdk::env::predecessor_account_id;
@@ -310,6 +333,8 @@ pub fn signer_account_pk() -> PublicKey {
 ///
 /// assert_eq!(predecessor_account_id(), "bob.near".parse::<AccountId>().unwrap());
 /// ```
+///
+/// [NEP-667]: https://github.com/near/NEPs/pull/667
 pub fn predecessor_account_id() -> AccountId {
     maybe_cached!(AccountId: { assert_valid_account_id(method_into_register(sys::predecessor_account_id)) })
 }
@@ -482,6 +507,11 @@ pub fn attached_deposit() -> NearToken {
 
 /// The amount of gas attached to the call that can be used to pay for the gas fees.
 ///
+/// # Panics
+///
+/// Aborts with `ProhibitedInExternalCall` in the `__external_call` run of an external contract
+/// call ([NEP-667]), which declares no gas.
+///
 /// # Examples
 /// ```
 /// use near_sdk::env::prepaid_gas;
@@ -489,6 +519,8 @@ pub fn attached_deposit() -> NearToken {
 ///
 /// assert_eq!(prepaid_gas(), Gas::from_tgas(1_000));
 /// ```
+///
+/// [NEP-667]: https://github.com/near/NEPs/pull/667
 pub fn prepaid_gas() -> Gas {
     maybe_cached!(Gas: { Gas::from_gas(unsafe { sys::prepaid_gas() }) })
 }
@@ -520,6 +552,13 @@ pub fn used_gas() -> Gas {
 ///
 /// assert_eq!(random_seed(), vec![0; 32]);
 /// ```
+///
+/// # Panics
+///
+/// Aborts with `ProhibitedInExternalCall` in the `__external_call` run of an external contract
+/// call ([NEP-667]): its sender knows the seed before sending, so could grind it.
+///
+/// [NEP-667]: https://github.com/near/NEPs/pull/667
 pub fn random_seed() -> Vec<u8> {
     random_seed_array().to_vec()
 }
@@ -573,6 +612,13 @@ pub fn random_seed() -> Vec<u8> {
 /// }
 /// ```
 /// More info in [documentation](https://docs.near.org/smart-contracts/security/random)
+///
+/// # Panics
+///
+/// Aborts with `ProhibitedInExternalCall` in the `__external_call` run of an external contract
+/// call ([NEP-667]): its sender knows the seed before sending, so could grind it.
+///
+/// [NEP-667]: https://github.com/near/NEPs/pull/667
 pub fn random_seed_array() -> [u8; 32] {
     maybe_cached!([u8; 32]: {
         //* SAFETY: random_seed syscall will always generate 32 bytes inside of the atomic op register
@@ -1631,6 +1677,10 @@ pub fn promise_batch_action_function_call(
 
 /// Attach a function call with specific gas weight promise action to the NEAR promise index with the provided promise index.
 ///
+/// In the `__external_call` run of an external contract call ([NEP-667]) there is no prepaid gas
+/// to split, so `weight` is ignored and the call gets only `gas`. With `gas` at zero the runtime
+/// refuses the whole external call.
+///
 /// More info about batching [here](crate::env::promise_batch_create)
 /// # Examples
 /// ```
@@ -1653,6 +1703,8 @@ pub fn promise_batch_action_function_call(
 /// );
 /// ```
 /// More low-level info here: [`promise_batch_action_function_call_weight`](https://docs.rs/near-vm-runner/0.38.0/near_vm_runner/logic/host/fn.promise_batch_action_function_call_weight.html), the host function in nearcore's `near-vm-runner`.
+///
+/// [NEP-667]: https://github.com/near/NEPs/pull/667
 pub fn promise_batch_action_function_call_weight(
     promise_index: PromiseIndex,
     function_name: &str,
@@ -2387,6 +2439,11 @@ pub fn promise_return(promise_idx: PromiseIndex) {
 /// ```
 /// More low-level info here: [`promise_yield_create`](https://docs.rs/near-vm-runner/0.38.0/near_vm_runner/logic/host/fn.promise_yield_create.html), the host function in nearcore's `near-vm-runner`.
 /// See example of usage [here](https://github.com/near/mpc/blob/79ec50759146221e7ad8bb04520f13333b75ca07/chain-signatures/contract/src/lib.rs#L689) and [here](https://github.com/near/near-sdk-rs/blob/master/examples/mpc-contract/src/lib.rs#L45)
+///
+/// Aborts with `ProhibitedInExternalCall` in the `__external_call` run of an external contract
+/// call ([NEP-667]).
+///
+/// [NEP-667]: https://github.com/near/NEPs/pull/667
 pub fn promise_yield_create(
     function_name: &str,
     arguments: impl AsRef<[u8]>,
@@ -2499,6 +2556,11 @@ pub fn promise_yield_resume(data_id: &CryptoHash, data: impl AsRef<[u8]>) -> boo
 /// with `YieldIdMalformed`.
 ///
 /// More low-level info here: [`promise_yield_create_with_id`](https://docs.rs/near-vm-runner/0.38.0/near_vm_runner/logic/host/fn.promise_yield_create_with_id.html), the host function in nearcore's `near-vm-runner`.
+///
+/// Aborts with `ProhibitedInExternalCall` in the `__external_call` run of an external contract
+/// call ([NEP-667]).
+///
+/// [NEP-667]: https://github.com/near/NEPs/pull/667
 pub fn promise_yield_create_with_id(
     function_name: &str,
     arguments: impl AsRef<[u8]>,
