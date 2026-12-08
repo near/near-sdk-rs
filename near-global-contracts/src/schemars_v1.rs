@@ -52,6 +52,7 @@ mod mirror {
     use near_crypto_hash::CryptoHash;
     use near_sdk_core::types::PublicKeyHandle;
     use schemars_v1::JsonSchema;
+    use serde_with::{base58::Base58, base64::Base64, serde_as};
 
     /// Identifies which [global contract] an account should run.
     ///
@@ -60,6 +61,7 @@ mod mirror {
     /// A global contract is referenced in one of two ways: by hash of its code or by `AccountId` that deployed it.
     ///
     /// [global contract]: https://github.com/near/NEPs/pull/591
+    #[serde_as(schemars = true)]
     #[derive(JsonSchema)]
     #[schemars(crate = "::schemars_v1")]
     pub enum GlobalContractId {
@@ -70,7 +72,7 @@ mod mirror {
         /// want an immutable dependency.
         #[serde(rename = "hash")]
         CodeHash(
-            #[schemars(with = "::serde_with::Schema<CryptoHash, ::serde_with::base58::Base58>")]
+            #[serde_as(as = "Base58")]
             CryptoHash,
         ),
         /// Reference the contract by the account that deployed it globally.
@@ -103,14 +105,14 @@ mod mirror {
     /// Version 1 of the [`StateInit`] payload.
     ///
     /// Holds the global contract to run and the account's initial storage entries.
+    #[serde_as(schemars = true)]
     #[derive(JsonSchema)]
     #[schemars(crate = "::schemars_v1")]
     pub struct StateInitV1 {
         /// The global contract whose code the derived account will run.
         code: crate::GlobalContractId,
         /// Key/value entries written to the account's trie storage at creation.
-        #[schemars(with = "::serde_with::Schema<BTreeMap<Vec<u8>, Vec<u8>>, \
-                           BTreeMap<::serde_with::base64::Base64, ::serde_with::base64::Base64>>")]
+        #[serde_as(as = "BTreeMap<Base64, Base64>")]
         data: BTreeMap<Vec<u8>, Vec<u8>>,
     }
 
@@ -134,10 +136,11 @@ mod mirror {
     /// typed conversions need the `borsh` feature).
     ///
     /// [NEP-655]: https://github.com/near/NEPs/pull/655
+    #[serde_as(schemars = true)]
     #[derive(JsonSchema)]
     #[schemars(crate = "::schemars_v1")]
     pub struct RawStateInit(
-        #[schemars(with = "::serde_with::Schema<Vec<u8>, ::serde_with::base64::Base64>")] Vec<u8>,
+        #[serde_as(as = "Base64")] Vec<u8>,
     );
 
     /// Versioned initial state of a `0u` universal account.
@@ -181,6 +184,7 @@ mod mirror {
     /// Which fields are populated decides the kind of account: a key-only account has no `code`, a
     /// contract account has one. A payload with neither code nor keys is valid too, but the resulting
     /// account can never be controlled.
+    #[serde_as(schemars = true)]
     #[derive(JsonSchema)]
     #[schemars(crate = "::schemars_v1")]
     pub struct UniversalStateInitV1 {
@@ -188,8 +192,7 @@ mod mirror {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<crate::GlobalContractId>,
         /// Initial storage; empty unless seeded. Sorted keys give a canonical encoding.
-        #[schemars(with = "::serde_with::Schema<BTreeMap<Vec<u8>, Vec<u8>>, \
-                           BTreeMap<::serde_with::base64::Base64, ::serde_with::base64::Base64>>")]
+        #[serde_as(as = "BTreeMap<Base64, Base64>")]
         #[serde(default, skip_serializing_if = "::std::collections::BTreeMap::is_empty")]
         data: BTreeMap<Vec<u8>, Vec<u8>>,
         /// Full-access keys as compact on-trie handles. Sorted for a canonical encoding.

@@ -90,8 +90,14 @@ schemars-v0_8 = [
     "near-gas/schemars-v0_8",
 ]
 
-# schemars 1.x impls. Only `PublicKeyHandle` has one so far, for `near-global-contracts`.
-schemars-v1 = ["dep:schemars-v1"]
+# schemars 1.x impls. Of this crate's own types only `PublicKeyHandle` has one so far, for
+# `near-global-contracts`.
+schemars-v1 = [
+    "dep:schemars-v1",
+    "near-account-id/schemars-v1",
+    "near-gas/schemars-v1",
+    "near-token/schemars-v1",
+]
 
 abi = [
     "borsh",
