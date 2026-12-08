@@ -148,14 +148,11 @@ impl RawStateInit {
             2 => return Err(StateInitError::NonCanonical),
             _ => unreachable!("unknown `universal_state_init_to_account_id` status"),
         }
-        // SAFETY: status 0 means the host wrote the id to `REGISTER`; the buffer is sized from
-        // `register_len` before `read_register` fills it.
-        let id = unsafe {
-            let len = near_sys::register_len(REGISTER);
-            let mut id = vec![0u8; len as usize];
-            near_sys::read_register(REGISTER, id.as_mut_ptr() as u64);
-            id
-        };
+        // SAFETY: status 0 means the host wrote the id to `REGISTER`.
+        let len = unsafe { near_sys::register_len(REGISTER) };
+        let mut id = vec![0u8; len as usize];
+        // SAFETY: `id` is `len` bytes, the length of the id in `REGISTER`.
+        unsafe { near_sys::read_register(REGISTER, id.as_mut_ptr() as u64) };
         let id = String::from_utf8(id).unwrap_or_else(|_| unreachable!());
         // The host only returns `0u` + 52 base32 symbols, a valid account id.
         #[allow(deprecated)]
@@ -450,12 +447,8 @@ impl UniversalStateInitV1 {
     /// A later entry replaces an earlier one with the same key, as with
     /// [`with_data_entry`](Self::with_data_entry).
     #[inline]
-    pub fn with_data<K, V>(mut self, entries: impl IntoIterator<Item = (K, V)>) -> Self
-    where
-        K: Into<Vec<u8>>,
-        V: Into<Vec<u8>>,
-    {
-        self.data.extend(entries.into_iter().map(|(key, value)| (key.into(), value.into())));
+    pub fn with_data(mut self, entries: impl IntoIterator<Item = (Vec<u8>, Vec<u8>)>) -> Self {
+        self.data.extend(entries);
         self
     }
 

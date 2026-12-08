@@ -224,7 +224,8 @@ fn with_data_adds_entries_like_with_data_entry() {
     let one_by_one = entries
         .iter()
         .fold(UniversalStateInitV1::default(), |v1, (key, value)| v1.with_data_entry(*key, *value));
-    let bulk = UniversalStateInitV1::default().with_data(entries);
+    let bulk = UniversalStateInitV1::default()
+        .with_data(entries.map(|(key, value)| (key.into(), value.into())));
     assert_eq!(bulk, one_by_one);
     assert_eq!(bulk.data.len(), 2);
     assert_eq!(bulk.data[&b"a"[..]], b"3", "a later entry replaces an earlier one");
