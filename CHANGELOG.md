@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - nearcore 2.15 (0.39 deps, external contract calls) ([#1688](https://github.com/near/near-sdk-rs/pull/1688))
 - *(near-global-contracts)* unchecked raw 0u derive, host-validated try_derive ([#1714](https://github.com/near/near-sdk-rs/pull/1714))
+- `schemars-v1` feature for `near-global-contracts` and `near-sdk-core` ([#1693](https://github.com/near/near-sdk-rs/pull/1693))
+
+### Changed
+
+- `test_utils::VMContext` has a new public `origin: CallOrigin` field, so code that builds `VMContext` with a struct literal must set it (`VMContextBuilder` sets it for you) ([#1688](https://github.com/near/near-sdk-rs/pull/1688))
 
 ### Fixed
 
