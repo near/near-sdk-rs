@@ -32,8 +32,11 @@
 //!
 //! Both paths produce identical output, so you can verify on-chain derivations off-chain.
 //!
-//! Validated `0u` derivation (`RawStateInit::try_derive_account_id`) requires `borsh` and works
-//! the same way with SHA3-256 and the `sha3_256` host function.
+//! `0u` derivation works the same way with SHA3-256 and the `sha3_256` host function. Validated
+//! derivation (`RawStateInit::try_derive_account_id`) requires `borsh`; in contracts it asks the
+//! `universal_state_init_to_account_id` host function, which validates and hashes in one call.
+//! `RawStateInit::derive_account_id_unchecked` needs no feature and skips validation, for bytes
+//! you encoded or already validated.
 //! Converting between [`UniversalStateInit`] and raw bytes needs `borsh`.
 //!
 //! Other features:

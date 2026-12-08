@@ -630,11 +630,10 @@ impl Promise {
     ///
     /// # Examples
     ///
-    /// A factory that validates locally supported state-init versions before scheduling an
-    /// action, taking the original bytes as a base64 JSON argument. Invalid input is rejected
-    /// before constructing a promise. To also accept versions this SDK predates, validate with
-    /// [`env::universal_state_init_to_account_id`](crate::env::universal_state_init_to_account_id)
-    /// instead, which asks the host.
+    /// A factory that validates the state init it is handed before scheduling an action, taking
+    /// the original bytes as a base64 JSON argument. Invalid input is rejected before
+    /// constructing a promise. In a contract, `try_derive_account_id` asks the host, so this also
+    /// accepts state-init versions this SDK predates.
     ///
     /// ```no_run
     /// use near_sdk::universal_state_init::RawStateInit;

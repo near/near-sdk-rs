@@ -13,8 +13,9 @@ this crate directly.
 
 A `0u` id is SHA3-256 of the exact canonical state-init bytes. `RawStateInit` holds bytes
 without validating them; use `try_derive_account_id()` before presenting a funding address.
-It rejects malformed, noncanonical and unsupported-version inputs rather than normalizing
-them into another account. `UniversalStateInit` builds and decodes the bytes. Preserve the
+It rejects malformed and noncanonical inputs (and, off-chain, versions this crate does not
+know) rather than normalizing them into another account. `derive_account_id_unchecked()`
+skips that check, for bytes you produced or already validated. `UniversalStateInit` builds and decodes the bytes. Preserve the
 original bytes when forwarding them. The typed
 serde form is for builders and inspection; it does not prove incoming raw bytes were
 canonical. It uses snake_case variant tags, base64 storage keys/values, and string
@@ -72,19 +73,20 @@ pure-Rust hashing and does not import any NEAR host functions. You can verify wi
 
 `StateInit::derive_account_id` and `UniversalStateInit::derive_account_id` require the
 `borsh` feature, as do `RawStateInit::validate_canonical` and `try_derive_account_id`.
-There is deliberately no unchecked raw derivation: an address derived from malformed or
-non-canonical bytes can never be initialized. Hashing backend is selected
-automatically: on `--cfg near` (set by `cargo-near`) it routes through NEAR host functions
+`RawStateInit::derive_account_id_unchecked` needs no feature: it hashes the bytes without
+decoding or validating them. Use it only on bytes you encoded from a `UniversalStateInit` or
+already validated; for bytes you were handed, use `try_derive_account_id`, since an address
+derived from malformed or non-canonical bytes can never be initialized. Hashing backend is
+selected automatically: on `--cfg near` (set by `cargo-near`) it routes through NEAR host functions
 (`keccak256`, `sha3_256`); otherwise it uses pure-Rust `sha3`, which is pulled in
 unconditionally on the `cfg(not(near))` path.
 
-Local validation knows only this crate's state-init versions. It checks the outer encoding,
-not opaque storage values or network-specific initialization requirements. Raw forwarding
-remains version-agnostic; a supporting host must validate future versions.
-
-From protocol version 88, nearcore applies the same canonicality check, and near-sdk's
-`env::universal_state_init_to_account_id` returns its result as a `StateInitError`. Use the host
-function in contracts that forward state-init versions this crate predates.
+Validation checks the outer encoding, not opaque storage values or network-specific
+initialization requirements. From protocol version 88, nearcore applies the same canonicality
+check. In contracts (`--cfg near`, set by `cargo-near`), `try_derive_account_id` and
+`validate_canonical` ask the host through `universal_state_init_to_account_id`, so a deployed
+contract accepts state-init versions this crate predates. Off-chain validation is local and
+knows only this crate's versions. Raw forwarding is version-agnostic either way.
 
 ## License
 

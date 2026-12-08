@@ -2640,8 +2640,9 @@ pub fn promise_yield_resume_with_yield_id(yield_id: &[u8], data: impl AsRef<[u8]
 /// entries are checked when the action is validated, and initialization still needs the code to
 /// exist and enough funding.
 ///
-/// Off-chain (`non-contract-usage` without `unit-testing`) the same check runs locally through
-/// [`RawStateInit::try_derive_account_id`], which only knows this SDK's state-init versions.
+/// [`RawStateInit::try_derive_account_id`] calls this host function in contract builds. Off-chain
+/// (`non-contract-usage` without `unit-testing`) it runs the same check locally, which only knows
+/// this SDK's state-init versions.
 ///
 /// # Requirements
 ///

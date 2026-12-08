@@ -374,6 +374,7 @@ fn sha3_256(input: &[u8]) -> [u8; 32] {
     borsh(use_discriminant = true)
 )]
 #[cfg_attr(feature = "abi", derive(borsh::BorshSchema))]
+#[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
 #[repr(u8)]
 pub enum PublicKeyHandle {
     /// Full ed25519 public key.

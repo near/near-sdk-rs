@@ -29,6 +29,8 @@ near-digest = { workspace = true, features = [
 # `UniversalStateInitV1::access_keys` is a set of `near_sdk_core::types::PublicKeyHandle`,
 # which lives next to `PublicKey` in near-sdk-core.
 near-sdk-core = { workspace = true }
+# Streams borsh encodings into a hasher for the `0s` and typed `0u` derivations.
+digest-io = { workspace = true }
 
 hex = { workspace = true, optional = true }
 
@@ -50,9 +52,11 @@ schemars-v0_8 = { workspace = true, optional = true }
 
 [target.'cfg(near)'.dependencies]
 near-sdk-env = { workspace = true }
+# `universal_state_init_to_account_id`, so contracts validate raw state init against the
+# protocol's versions rather than this crate's. Only linked by contracts that call it.
+near-sys = { workspace = true, features = ["universal-accounts"] }
 
 [target.'cfg(not(near))'.dependencies]
-digest-io = { workspace = true }
 sha3 = { workspace = true }
 
 [dev-dependencies]
@@ -94,7 +98,7 @@ abi = [
     "near-sdk-core/abi",
 ]
 
-arbitrary = ["dep:arbitrary", "near-account-id/arbitrary"]
+arbitrary = ["dep:arbitrary", "near-account-id/arbitrary", "near-sdk-core/arbitrary"]
 
 near-primitives-interop = ["dep:near-primitives-core"]
 

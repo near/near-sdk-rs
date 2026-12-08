@@ -10,7 +10,8 @@
 //! and decode it, with typed JSON for builders and inspection. Typed serde does not prove that
 //! incoming raw bytes were canonical. Use [`RawStateInit::try_derive_account_id`] to reject
 //! malformed or noncanonical input before presenting an address for funding. Preserve the
-//! original bytes when forwarding; local validation rejects versions this SDK cannot decode.
+//! original bytes when forwarding. In contracts, validation asks the host, so it accepts
+//! state-init versions this SDK predates; off-chain it rejects versions it cannot decode.
 //!
 //! The types live in the [`near_global_contracts`](https://docs.rs/near-global-contracts) crate
 //! ([`RawStateInit`], [`UniversalStateInit`], [`UniversalStateInitV1`]) and in
@@ -21,10 +22,11 @@
 //! [`Promise::universal_state_init`](crate::Promise::universal_state_init) (or the lower-level
 //! [`env::promise_batch_action_universal_state_init`](crate::env::promise_batch_action_universal_state_init))
 //! on a promise whose receiver is the id of the same bytes, computed with
-//! [`RawStateInit::try_derive_account_id`] or the
+//! [`RawStateInit::try_derive_account_id`], which in contracts calls the
 //! [`env::universal_state_init_to_account_id`](crate::env::universal_state_init_to_account_id)
-//! host function. Both reject malformed and non-canonical bytes with a [`StateInitError`]; the
-//! host function also knows state-init versions this SDK predates. Neither establishes that
+//! host function. Both reject malformed and non-canonical bytes with a [`StateInitError`].
+//! [`RawStateInit::derive_account_id_unchecked`] skips that check, for bytes the contract encoded
+//! itself or already validated. Neither validating path establishes that
 //! initialization will succeed: limits, code availability and funding are checked when the action
 //! runs.
 //!
