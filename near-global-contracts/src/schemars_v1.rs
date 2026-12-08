@@ -71,10 +71,7 @@ mod mirror {
         /// that originally deployed the code later deploys something else. Use it when you
         /// want an immutable dependency.
         #[serde(rename = "hash")]
-        CodeHash(
-            #[serde_as(as = "Base58")]
-            CryptoHash,
-        ),
+        CodeHash(#[serde_as(as = "Base58")] CryptoHash),
         /// Reference the contract by the account that deployed it globally.
         ///
         /// This follows whatever code that account currently has deployed as a global
@@ -139,9 +136,7 @@ mod mirror {
     #[serde_as(schemars = true)]
     #[derive(JsonSchema)]
     #[schemars(crate = "::schemars_v1")]
-    pub struct RawStateInit(
-        #[serde_as(as = "Base64")] Vec<u8>,
-    );
+    pub struct RawStateInit(#[serde_as(as = "Base64")] Vec<u8>);
 
     /// Versioned initial state of a `0u` universal account.
     ///
