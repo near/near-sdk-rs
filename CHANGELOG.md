@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.32.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.31.0...near-sdk-v5.32.0) - 2026-12-08
+
+### Added
+
+- nearcore 2.15 (0.39 deps, external contract calls) ([#1688](https://github.com/near/near-sdk-rs/pull/1688))
+- *(near-global-contracts)* unchecked raw 0u derive, host-validated try_derive ([#1714](https://github.com/near/near-sdk-rs/pull/1714))
+
+### Fixed
+
+- *(macros)* reject a second #[callback_vec] parameter in every build ([#1695](https://github.com/near/near-sdk-rs/pull/1695))
+
 ## [5.31.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.30.2...near-sdk-v5.31.0) - 2026-12-03
 
 ### Added
