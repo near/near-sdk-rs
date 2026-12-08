@@ -118,10 +118,13 @@ mod mirror {
     ///
     /// The account id is SHA3-256 over exactly these bytes. Use
     /// `try_derive_account_id` (requires `borsh`) to check deserialization and canonical
-    /// encoding before presenting an address for funding. Wrapping bytes in this type does not
-    /// validate them. Non-canonical bytes must be rejected, not silently normalized to another id.
+    /// encoding before presenting an address for funding, or
+    /// [`derive_account_id_unchecked`](Self::derive_account_id_unchecked) for bytes you produced or
+    /// already validated. Wrapping bytes in this type does not validate them. Non-canonical bytes must
+    /// be rejected, not silently normalized to another id.
     /// Code forwarding a state init (a factory, relayer or wallet contract) must preserve the bytes.
-    /// Opaque forwarding also works for versions this crate predates; local validation does not.
+    /// Opaque forwarding also works for versions this crate predates, and so does validation in
+    /// contracts, which asks the host; off-chain validation does not.
     ///
     /// Mirrors nearcore's `near_primitives_core::universal_state_init::RawStateInit`: borsh writes a
     /// `u32` length prefix and the bytes (how the action carries it as a field), and JSON is a single
