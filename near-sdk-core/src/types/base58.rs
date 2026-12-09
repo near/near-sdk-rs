@@ -1,5 +1,6 @@
-//! Base58 (Bitcoin alphabet) codec for the string form of [`PublicKey`](super::PublicKey) and
-//! [`PublicKeyHandle`](super::PublicKeyHandle).
+//! Base58 (Bitcoin alphabet) codec for the string form of [`PublicKey`](super::PublicKey),
+//! [`PublicKeyHandle`](super::PublicKeyHandle) and
+//! [`Base58CryptoHash`](crate::json_types::Base58CryptoHash).
 //!
 //! Base58 is a radix conversion, so both directions take time quadratic in the length. `bs58`
 //! moves one digit and one byte per step, which costs about 55 TGas to parse a 1952-byte
@@ -7,7 +8,8 @@
 //! limbs and folds five digits (decode) or four bytes (encode) into each pass, so wasm does one
 //! `u64` multiply-add per limb where `bs58` does about twenty: under 3 TGas for the same key.
 //!
-//! Output, including every error value, is byte-identical to `bs58` 0.5.
+//! Output, including every error value, is byte-identical to `bs58` 0.5. The SDK doesn't call
+//! `bs58` itself, which also keeps its ~3 KB of code out of contracts.
 
 use bs58::decode::Error;
 
@@ -40,7 +42,37 @@ fn digit(c: u8, index: usize) -> Result<u64, Error> {
 
 /// Decodes `input`, returning the same bytes or error as `bs58::decode(input).into_vec()`.
 pub(crate) fn decode(input: &str) -> Result<Vec<u8>, Error> {
+    decode_bytes(input.as_bytes())
+}
+
+/// Decodes `input` into at most `max_len` bytes, returning the same bytes or error as
+/// `bs58::decode(input).onto(&mut [0u8; max_len])`.
+pub(crate) fn decode_bounded(input: &str, max_len: usize) -> Result<Vec<u8>, Error> {
     let input = input.as_bytes();
+    match decode_bytes(input) {
+        Ok(bytes) if bytes.len() > max_len => Err(Error::BufferTooSmall),
+        Ok(bytes) => Ok(bytes),
+        Err(e) => {
+            // `bs58` reads one digit at a time and stops at whichever comes first: the invalid
+            // character, or a number too big for the buffer. The number only grows with each
+            // digit, so the buffer overflowed first iff the valid digits before the invalid
+            // character already make a number of more than `max_len` bytes. Leading '1's don't
+            // count: `bs58` writes their zero bytes only after the last digit.
+            let (Error::InvalidCharacter { index, .. } | Error::NonAsciiCharacter { index }) = e
+            else {
+                return Err(e);
+            };
+            if let Ok(prefix) = decode_bytes(&input[..index])
+                && prefix.iter().skip_while(|&&b| b == 0).count() > max_len
+            {
+                return Err(Error::BufferTooSmall);
+            }
+            Err(e)
+        }
+    }
+}
+
+fn decode_bytes(input: &[u8]) -> Result<Vec<u8>, Error> {
     // Each leading '1' is a leading zero byte; the rest is one big-endian base-58 number.
     let zeros = input.iter().take_while(|&&c| c == b'1').count();
     let rest = &input[zeros..];
@@ -241,6 +273,48 @@ mod tests {
         }
     }
 
+    /// `decode_bounded(s, 32)` against `bs58`'s decode into a 32-byte buffer.
+    fn check_bounded(s: &str) {
+        let mut buf = [0u8; 32];
+        let want = bs58::decode(s).onto(&mut buf).map(|n| buf[..n].to_vec());
+        assert_eq!(decode_bounded(s, 32), want, "decode_bounded {s:?}");
+    }
+
+    #[test]
+    fn bounded_matches_bs58_onto() {
+        let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+        // Up to 43 digits always fit 32 bytes and 45 never do; test around that and the zero padding.
+        for _ in 0..20_000 {
+            let len = rng.below(56);
+            let mut s: String =
+                (0..len).map(|_| char::from(ALPHABET[rng.below(ALPHABET.len())])).collect();
+            if rng.below(3) == 0 {
+                s.insert_str(0, &"1".repeat(rng.below(36)));
+            }
+            if rng.below(2) == 0 {
+                // One bad character anywhere, so it lands both before and after an overflow.
+                let bad = ['0', 'O', 'I', 'l', '_', 'é'][rng.below(6)];
+                let at = s
+                    .char_indices()
+                    .nth(rng.below(s.chars().count() + 1))
+                    .map_or(s.len(), |(i, _)| i);
+                s.insert(at, bad);
+            }
+            check_bounded(&s);
+        }
+        for zeros in 0..=33 {
+            for bytes in
+                [vec![], vec![1], vec![0xFF; 32 - zeros.min(32)], vec![0xFF; 33 - zeros.min(33)]]
+            {
+                let mut input = vec![0u8; zeros];
+                input.extend_from_slice(&bytes);
+                let s = bs58::encode(&input).into_string();
+                check_bounded(&s);
+                check_bounded(&format!("{s}0"));
+            }
+        }
+    }
+
     #[test]
     fn known_vectors() {
         assert_eq!(encode(b"Hello World!"), "2NEpo7TZRRrLZSi2U");
@@ -252,5 +326,12 @@ mod tests {
             Error::InvalidCharacter { character: '0', index: 2 }
         );
         assert_eq!(decode("11é").unwrap_err(), Error::NonAsciiCharacter { index: 2 });
+        // 45 digits overflow 32 bytes before the bad character is reached.
+        let long = format!("{}0", "z".repeat(45));
+        assert_eq!(decode_bounded(&long, 32), Err(Error::BufferTooSmall));
+        assert_eq!(
+            decode(&long).unwrap_err(),
+            Error::InvalidCharacter { character: '0', index: 45 }
+        );
     }
 }
