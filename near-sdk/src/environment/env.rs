@@ -261,7 +261,6 @@ pub fn current_global_contract_id() -> Option<GlobalContractId> {
 ///
 /// assert_eq!(refund_to_account_id(), "bob.near".parse::<near_sdk::AccountId>().unwrap());
 /// ```
-#[cfg(feature = "deterministic-account-ids")]
 pub fn refund_to_account_id() -> AccountId {
     maybe_cached!(AccountId: {
         assert_valid_account_id(method_into_register(sys::refund_to_account_id))
@@ -1464,7 +1463,6 @@ pub fn promise_batch_then(promise_index: PromiseIndex, account_id: &AccountId) -
 /// );
 /// promise_set_refund_to(promise, &"refund.near".parse().unwrap());
 /// ```
-#[cfg(feature = "deterministic-account-ids")]
 pub fn promise_set_refund_to(promise_index: PromiseIndex, account_id: &AccountId) {
     let account_id: &str = account_id.as_ref();
     unsafe {
