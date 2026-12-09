@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.33.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.32.0...near-sdk-v5.33.0) - 2026-12-09
+
+### Added
+
+- remove feature gate from refund_to APIs ([#1717](https://github.com/near/near-sdk-rs/pull/1717))
+
+### Fixed
+
+- *(store)* reject aliasing iter_mut when a key's Ord disagrees with Borsh ([#1658](https://github.com/near/near-sdk-rs/pull/1658))
+- *(store)* keep cached values behind raw pointers so iter_mut refs stay valid ([#1657](https://github.com/near/near-sdk-rs/pull/1657))
+
 ## [5.32.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.31.0...near-sdk-v5.32.0) - 2026-12-08
 
 ### Added
