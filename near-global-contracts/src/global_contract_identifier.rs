@@ -1,4 +1,4 @@
-use near_account_id::AccountId;
+use near_account_id::{AccountId, AccountIdRef};
 
 use near_crypto_hash::CryptoHash;
 
@@ -84,6 +84,20 @@ impl From<AccountId> for GlobalContractId {
     }
 }
 
+impl From<&AccountId> for GlobalContractId {
+    #[inline]
+    fn from(account_id: &AccountId) -> Self {
+        Self::AccountId(account_id.clone())
+    }
+}
+
+impl From<&AccountIdRef> for GlobalContractId {
+    #[inline]
+    fn from(account_id: &AccountIdRef) -> Self {
+        Self::AccountId(account_id.to_owned())
+    }
+}
+
 #[cfg(feature = "near-primitives-interop")]
 const _: () = {
     use near_primitives_core::{
@@ -135,10 +149,29 @@ const _: () = {
     }
 };
 
-#[cfg(all(test, feature = "serde"))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{StateInitV1, UniversalStateInitV1};
 
+    #[test]
+    fn test_global_contract_id_from_account_id_refs() {
+        let account_id: AccountId = "alice.near".parse().unwrap();
+        let account_id_ref: &AccountIdRef = account_id.as_ref();
+        let expected = GlobalContractId::AccountId(account_id.clone());
+
+        assert_eq!(GlobalContractId::from(&account_id), expected);
+        assert_eq!(GlobalContractId::from(account_id_ref), expected);
+        assert_eq!(StateInitV1::code(&account_id).code, expected);
+        assert_eq!(StateInitV1::code(account_id_ref).code, expected);
+        assert_eq!(
+            UniversalStateInitV1::default().with_code(&account_id).code,
+            Some(expected.clone())
+        );
+        assert_eq!(UniversalStateInitV1::default().with_code(account_id_ref).code, Some(expected));
+    }
+
+    #[cfg(feature = "serde")]
     #[test]
     fn test_global_contract_id_json_serialization_code_hash() {
         // The code hash is a raw `CryptoHash` but (de)serializes as a Base58 string.
@@ -152,6 +185,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<GlobalContractId>(json).unwrap(), id);
     }
 
+    #[cfg(feature = "serde")]
     #[test]
     fn test_global_contract_id_json_serialization_account_id() {
         let account_id: AccountId = "alice.near".parse().unwrap();
