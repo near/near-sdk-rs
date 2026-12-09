@@ -1,6 +1,6 @@
 [package]
 name = "near-sdk-env"
-version = "0.1.10"
+version = "0.1.11"
 authors = ["Near Inc <hello@near.org>"]
 edition.workspace = true
 license.workspace = true

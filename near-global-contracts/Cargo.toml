@@ -1,6 +1,6 @@
 [package]
 name = "near-global-contracts"
-version = "0.3.6"
+version = "0.3.7"
 edition.workspace = true
 license.workspace = true
 categories.workspace = true

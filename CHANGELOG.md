@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.32.1](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.32.0...near-sdk-v5.32.1) - 2026-12-09
+
+### Added
+
+- remove feature gate from refund_to APIs ([#1717](https://github.com/near/near-sdk-rs/pull/1717))
+- `From<&AccountId>` and `From<&AccountIdRef>` for `GlobalContractId` in `near-global-contracts` ([#1718](https://github.com/near/near-sdk-rs/pull/1718))
+
+### Changed
+
+- faster, smaller base58 for `PublicKey`, `PublicKeyHandle` and `Base58CryptoHash` in `near-sdk-core`; parsing an `ml-dsa-65` key drops from about 54 TGas to about 3 TGas ([#1716](https://github.com/near/near-sdk-rs/pull/1716))
+
+### Fixed
+
+- *(store)* reject aliasing iter_mut when a key's Ord disagrees with Borsh ([#1658](https://github.com/near/near-sdk-rs/pull/1658))
+- *(store)* keep cached values behind raw pointers so iter_mut refs stay valid ([#1657](https://github.com/near/near-sdk-rs/pull/1657))
+
 ## [5.32.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.31.0...near-sdk-v5.32.0) - 2026-12-08
 
 ### Added
