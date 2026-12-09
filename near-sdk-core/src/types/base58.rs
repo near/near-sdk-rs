@@ -42,56 +42,76 @@ fn digit(c: u8, index: usize) -> Result<u64, Error> {
 
 /// Decodes `input`, returning the same bytes or error as `bs58::decode(input).into_vec()`.
 pub(crate) fn decode(input: &str) -> Result<Vec<u8>, Error> {
-    decode_bytes(input.as_bytes())
+    decode_bytes(input.as_bytes(), usize::MAX)
 }
 
 /// Decodes `input` into at most `max_len` bytes, returning the same bytes or error as
 /// `bs58::decode(input).onto(&mut [0u8; max_len])`.
 pub(crate) fn decode_bounded(input: &str, max_len: usize) -> Result<Vec<u8>, Error> {
-    let input = input.as_bytes();
-    match decode_bytes(input) {
-        Ok(bytes) if bytes.len() > max_len => Err(Error::BufferTooSmall),
-        Ok(bytes) => Ok(bytes),
-        Err(e) => {
-            // `bs58` reads one digit at a time and stops at whichever comes first: the invalid
-            // character, or a number too big for the buffer. The number only grows with each
-            // digit, so the buffer overflowed first iff the valid digits before the invalid
-            // character already make a number of more than `max_len` bytes. Leading '1's don't
-            // count: `bs58` writes their zero bytes only after the last digit.
-            let (Error::InvalidCharacter { index, .. } | Error::NonAsciiCharacter { index }) = e
-            else {
-                return Err(e);
-            };
-            if let Ok(prefix) = decode_bytes(&input[..index])
-                && prefix.iter().skip_while(|&&b| b == 0).count() > max_len
-            {
-                return Err(Error::BufferTooSmall);
-            }
-            Err(e)
-        }
-    }
+    decode_bytes(input.as_bytes(), max_len)
 }
 
-fn decode_bytes(input: &[u8]) -> Result<Vec<u8>, Error> {
+/// Like `bs58`, stops at whichever comes first: an invalid character, or a digit that makes the
+/// number longer than `max_len` bytes. Leading '1's add their zero bytes only after the last digit.
+fn decode_bytes(input: &[u8], max_len: usize) -> Result<Vec<u8>, Error> {
     // Each leading '1' is a leading zero byte; the rest is one big-endian base-58 number.
     let zeros = input.iter().take_while(|&&c| c == b'1').count();
     let rest = &input[zeros..];
 
-    // The number as little-endian base-2^32 limbs. A digit carries log2(58)/32 ~= 0.183 limbs.
-    let mut limbs: Vec<u32> = Vec::with_capacity(rest.len() / 5 + 1);
+    // Any `limit` digits make a number longer than `max_len` bytes, since
+    // `58^(limit - 1) >= 256^max_len` (log(256) / log(58) < 1.37). `bs58` has given up by then.
+    let limit = max_len.checked_mul(137).map_or(usize::MAX, |n| n / 100 + 2);
+    let rest = &rest[..rest.len().min(limit)];
+
+    let limbs = match decode_limbs(rest, zeros) {
+        Ok(limbs) => limbs,
+        Err(e @ (Error::InvalidCharacter { index, .. } | Error::NonAsciiCharacter { index })) => {
+            // `bs58` reports the character only if the digits before it fit. `d` digits never
+            // take more than `d` bytes.
+            let digits = &rest[..index - zeros];
+            let overflow = digits.len() > max_len
+                && decode_limbs(digits, zeros).is_ok_and(|limbs| byte_len(&limbs) > max_len);
+            return Err(if overflow { Error::BufferTooSmall } else { e });
+        }
+        Err(e) => return Err(e),
+    };
+    let len = byte_len(&limbs);
+    if len > max_len || zeros > max_len - len {
+        return Err(Error::BufferTooSmall);
+    }
+
+    let mut out = Vec::with_capacity(zeros + limbs.len() * 4);
+    out.resize(zeros, 0);
+    // The top limb is nonzero (it was only pushed for a nonzero carry); drop its leading zeros.
+    if let Some((top, low)) = limbs.split_last() {
+        let top = top.to_be_bytes();
+        let skip = top.iter().take_while(|&&b| b == 0).count();
+        out.extend_from_slice(&top[skip..]);
+        for limb in low.iter().rev() {
+            out.extend_from_slice(&limb.to_be_bytes());
+        }
+    }
+    Ok(out)
+}
+
+/// The base-58 `digits` as little-endian base-2^32 limbs, with no leading zero limb. `offset` is
+/// the index of the first digit in the input, for errors.
+fn decode_limbs(digits: &[u8], offset: usize) -> Result<Vec<u32>, Error> {
+    // A digit carries log2(58)/32 ~= 0.183 limbs.
+    let mut limbs: Vec<u32> = Vec::with_capacity(digits.len() / 5 + 1);
     let mut start = 0;
     // The first chunk takes the remainder, so every later one is exactly 5 digits.
-    let mut take = match rest.len() % 5 {
+    let mut take = match digits.len() % 5 {
         0 => 5,
         r => r,
     };
-    while start < rest.len() {
+    while start < digits.len() {
         let mut chunk: u64 = 0;
-        for (k, &c) in rest[start..start + take].iter().enumerate() {
+        for (k, &c) in digits[start..start + take].iter().enumerate() {
             // At most 5 digits, so `chunk < 58^5`. Wrapping ops because the bounds already rule
             // out overflow, and with `overflow-checks` on, checked `u64` math costs several times
             // more in wasm.
-            chunk = chunk.wrapping_mul(58).wrapping_add(digit(c, zeros + start + k)?);
+            chunk = chunk.wrapping_mul(58).wrapping_add(digit(c, offset + start + k)?);
         }
         let mul = POW58[take];
         let mut carry = chunk;
@@ -108,19 +128,12 @@ fn decode_bytes(input: &[u8]) -> Result<Vec<u8>, Error> {
         start += take;
         take = 5;
     }
+    Ok(limbs)
+}
 
-    let mut out = Vec::with_capacity(zeros + limbs.len() * 4);
-    out.resize(zeros, 0);
-    // The top limb is nonzero (it was only pushed for a nonzero carry); drop its leading zeros.
-    if let Some((top, low)) = limbs.split_last() {
-        let top = top.to_be_bytes();
-        let skip = top.iter().take_while(|&&b| b == 0).count();
-        out.extend_from_slice(&top[skip..]);
-        for limb in low.iter().rev() {
-            out.extend_from_slice(&limb.to_be_bytes());
-        }
-    }
-    Ok(out)
+/// Length in bytes of the number in `limbs`, whose top limb is nonzero.
+fn byte_len(limbs: &[u32]) -> usize {
+    limbs.last().map_or(0, |top| limbs.len() * 4 - top.leading_zeros() as usize / 8)
 }
 
 /// Encodes `input`, returning the same string as `bs58::encode(input).into_string()`.
@@ -273,11 +286,15 @@ mod tests {
         }
     }
 
-    /// `decode_bounded(s, 32)` against `bs58`'s decode into a 32-byte buffer.
+    /// `decode_bounded(s, max_len)` against `bs58`'s decode into a `max_len`-byte buffer.
+    fn check_bounded_to(s: &str, max_len: usize) {
+        let mut buf = vec![0u8; max_len];
+        let want = bs58::decode(s).onto(&mut buf[..]).map(|n| buf[..n].to_vec());
+        assert_eq!(decode_bounded(s, max_len), want, "decode_bounded {s:?} to {max_len}");
+    }
+
     fn check_bounded(s: &str) {
-        let mut buf = [0u8; 32];
-        let want = bs58::decode(s).onto(&mut buf).map(|n| buf[..n].to_vec());
-        assert_eq!(decode_bounded(s, 32), want, "decode_bounded {s:?}");
+        check_bounded_to(s, 32);
     }
 
     #[test]
@@ -313,6 +330,56 @@ mod tests {
                 check_bounded(&format!("{s}0"));
             }
         }
+    }
+
+    #[test]
+    fn bounded_oversized_inputs_match_bs58() {
+        // The largest and smallest numbers of each length: 44 'z's and 45 digits starting "21.."
+        // are where each first outgrows 32 bytes.
+        for len in [1, 2, 43, 44, 45, 46, 100, 100_000] {
+            for digits in ["z".repeat(len), format!("2{}", "1".repeat(len - 1))] {
+                for ones in [0, 1, 31, 32, 33, 100_000] {
+                    let s = format!("{}{digits}", "1".repeat(ones));
+                    check_bounded(&s);
+                    for at in (0..=50).chain([len / 2, len - 1, len]).filter(|&at| at <= len) {
+                        for bad in ['0', 'é'] {
+                            let mut s = s.clone();
+                            s.insert(ones + at, bad);
+                            check_bounded(&s);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bounded_matches_bs58_onto_for_every_size() {
+        // The largest and smallest numbers of each length cross every size's limit.
+        for max_len in 0..=80 {
+            for len in 1..=max_len * 2 + 4 {
+                for digits in ["z".repeat(len), format!("2{}", "1".repeat(len - 1))] {
+                    check_bounded_to(&digits, max_len);
+                    check_bounded_to(&format!("{digits}0"), max_len);
+                    check_bounded_to(&format!("11{digits}"), max_len);
+                }
+            }
+        }
+        for max_len in [1952, 3309] {
+            check_bounded_to(&"z".repeat(max_len * 2), max_len);
+            check_bounded_to(&format!("2{}", "1".repeat(max_len * 2)), max_len);
+        }
+    }
+
+    #[test]
+    fn bounded_stops_early_on_huge_inputs() {
+        // A full decode of these would take quadratic time; `bs58` gives up after 44 digits.
+        let huge = 4 << 20;
+        check_bounded(&"z".repeat(huge));
+        check_bounded(&format!("{}0", "z".repeat(huge)));
+        check_bounded(&"1".repeat(huge));
+        check_bounded(&format!("{}0", "1".repeat(huge)));
+        check_bounded(&format!("{}{}", "1".repeat(huge), "z".repeat(huge)));
     }
 
     #[test]
