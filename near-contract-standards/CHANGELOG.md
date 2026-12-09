@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.32.1](https://github.com/near/near-sdk-rs/releases/tag/near-contract-standards-v5.32.1) - 2026-12-09
+
+### Other
+
+- release ([#1719](https://github.com/near/near-sdk-rs/pull/1719))
+
 ## [5.32.0](https://github.com/near/near-sdk-rs/compare/near-contract-standards-v5.31.0...near-contract-standards-v5.32.0) - 2026-12-08
 
 ### Fixed
