@@ -1,3 +1,4 @@
+pub(crate) mod base58;
 mod public_key;
 pub use self::public_key::{CurveType, ParsePublicKeyError, PublicKey, PublicKeyHandle};
 

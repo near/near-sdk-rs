@@ -1,3 +1,4 @@
+use super::base58;
 use bs58::decode::Error as B58Error;
 use std::convert::TryFrom;
 
@@ -250,13 +251,13 @@ impl std::fmt::Display for PublicKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.curve_type() {
             CurveType::ED25519 => {
-                write!(f, "ed25519:{}", bs58::encode(&self.data[1..]).into_string())
+                write!(f, "ed25519:{}", base58::encode(&self.data[1..]))
             }
             CurveType::SECP256K1 => {
-                write!(f, "secp256k1:{}", bs58::encode(&self.data[1..]).into_string())
+                write!(f, "secp256k1:{}", base58::encode(&self.data[1..]))
             }
             CurveType::MLDSA65 => {
-                write!(f, "ml-dsa-65:{}", bs58::encode(&self.data[1..]).into_string())
+                write!(f, "ml-dsa-65:{}", base58::encode(&self.data[1..]))
             }
         }
     }
@@ -273,7 +274,7 @@ impl std::str::FromStr for PublicKey {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let (curve, key_data) = PublicKey::split_key_type_data(value)?;
-        let data = bs58::decode(key_data).into_vec()?;
+        let data = base58::decode(key_data)?;
         Self::from_parts(curve, data)
     }
 }
@@ -317,7 +318,7 @@ impl std::error::Error for ParsePublicKeyError {}
 
 /// Decodes base58 `data` that must be exactly `N` bytes long.
 fn decode_base58<const N: usize>(data: &str) -> Result<[u8; N], ParsePublicKeyError> {
-    let data = bs58::decode(data).into_vec()?;
+    let data = base58::decode(data)?;
     data.try_into().map_err(|data: Vec<u8>| ParsePublicKeyError {
         kind: ParsePublicKeyErrorKind::InvalidLength(data.len()),
     })
@@ -476,7 +477,7 @@ impl std::fmt::Display for PublicKeyHandle {
             Self::SECP256K1(_) => "secp256k1:",
             Self::MLDSA65Hash(_) => ML_DSA_65_HASH_PREFIX,
         };
-        write!(f, "{prefix}{}", bs58::encode(self.key_data()).into_string())
+        write!(f, "{prefix}{}", base58::encode(self.key_data()))
     }
 }
 
