@@ -645,48 +645,43 @@ pub fn ecrecover(
     v: u8,
     malleability_flag: bool,
 ) -> Option<[u8; 64]> {
-    #[cfg(any(
-        target_arch = "wasm32",
-        not(feature = "non-contract-usage"),
-        all(feature = "unit-testing", not(test)),
-    ))]
-    {
-        unsafe {
-            let return_code = sys::ecrecover(
-                hash.len() as _,
-                hash.as_ptr() as _,
-                signature.len() as _,
-                signature.as_ptr() as _,
-                v as u64,
-                malleability_flag as u64,
-                ATOMIC_OP_REGISTER,
-            );
-            if return_code == 0 { None } else { Some(read_register_fixed(ATOMIC_OP_REGISTER)) }
+    cfg_select! {
+        any(
+            target_arch = "wasm32",
+            not(feature = "non-contract-usage"),
+            all(feature = "unit-testing", not(test)),
+        ) => {
+            unsafe {
+                let return_code = sys::ecrecover(
+                    hash.len() as _,
+                    hash.as_ptr() as _,
+                    signature.len() as _,
+                    signature.as_ptr() as _,
+                    v as u64,
+                    malleability_flag as u64,
+                    ATOMIC_OP_REGISTER,
+                );
+                if return_code == 0 { None } else { Some(read_register_fixed(ATOMIC_OP_REGISTER)) }
+            }
         }
-    }
+        _ => {
+            use near_crypto::Secp256K1Signature;
 
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        feature = "non-contract-usage",
-        any(not(feature = "unit-testing"), test),
-    ))]
-    {
-        use near_crypto::Secp256K1Signature;
+            let signature = Secp256K1Signature::from({
+                let mut buf = [0u8; 65];
+                buf[0..64].copy_from_slice(signature);
+                buf[64] = v;
+                buf
+            });
 
-        let signature = Secp256K1Signature::from({
-            let mut buf = [0u8; 65];
-            buf[0..64].copy_from_slice(signature);
-            buf[64] = v;
-            buf
-        });
+            let hash: [u8; 32] = hash.try_into().ok()?;
 
-        let hash: [u8; 32] = hash.try_into().ok()?;
+            if !signature.check_signature_values(malleability_flag) {
+                return None;
+            }
 
-        if !signature.check_signature_values(malleability_flag) {
-            return None;
+            signature.recover(hash).ok()?.as_ref().try_into().ok()
         }
-
-        signature.recover(hash).ok()?.as_ref().try_into().ok()
     }
 }
 
@@ -738,37 +733,32 @@ pub fn ed25519_verify(
 ) -> bool {
     let message = message.as_ref();
 
-    #[cfg(any(
-        target_arch = "wasm32",
-        not(feature = "non-contract-usage"),
-        all(feature = "unit-testing", not(test)),
-    ))]
-    {
-        unsafe {
-            sys::ed25519_verify(
-                signature.len() as _,
-                signature.as_ptr() as _,
-                message.len() as _,
-                message.as_ptr() as _,
-                public_key.len() as _,
-                public_key.as_ptr() as _,
-            ) == 1
+    cfg_select! {
+        any(
+            target_arch = "wasm32",
+            not(feature = "non-contract-usage"),
+            all(feature = "unit-testing", not(test)),
+        ) => {
+            unsafe {
+                sys::ed25519_verify(
+                    signature.len() as _,
+                    signature.as_ptr() as _,
+                    message.len() as _,
+                    message.as_ptr() as _,
+                    public_key.len() as _,
+                    public_key.as_ptr() as _,
+                ) == 1
+            }
         }
-    }
+        _ => {
+            use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        feature = "non-contract-usage",
-        any(not(feature = "unit-testing"), test),
-    ))]
-    {
-        use ed25519_dalek::{Signature, Verifier, VerifyingKey};
-
-        let Ok(verifying_key) = VerifyingKey::from_bytes(public_key) else {
-            return false;
-        };
-        let signature = Signature::from_bytes(signature);
-        verifying_key.verify(message, &signature).is_ok()
+            let Ok(verifying_key) = VerifyingKey::from_bytes(public_key) else {
+                return false;
+            };
+            let signature = Signature::from_bytes(signature);
+            verifying_key.verify(message, &signature).is_ok()
+        }
     }
 }
 
@@ -858,40 +848,35 @@ pub fn ed25519_verify(
 pub fn p256_verify(signature: &[u8; 64], prehash: &[u8; 32], public_key: &[u8; 33]) -> bool {
     let message = prehash.as_ref();
 
-    #[cfg(any(
-        target_arch = "wasm32",
-        not(feature = "non-contract-usage"),
-        all(feature = "unit-testing", not(test)),
-    ))]
-    {
-        unsafe {
-            sys::p256_verify(
-                signature.len() as _,
-                signature.as_ptr() as _,
-                message.len() as _,
-                message.as_ptr() as _,
-                public_key.len() as _,
-                public_key.as_ptr() as _,
-            ) == 1
+    cfg_select! {
+        any(
+            target_arch = "wasm32",
+            not(feature = "non-contract-usage"),
+            all(feature = "unit-testing", not(test)),
+        ) => {
+            unsafe {
+                sys::p256_verify(
+                    signature.len() as _,
+                    signature.as_ptr() as _,
+                    message.len() as _,
+                    message.as_ptr() as _,
+                    public_key.len() as _,
+                    public_key.as_ptr() as _,
+                ) == 1
+            }
         }
-    }
+        _ => {
+            use p256::ecdsa::signature::hazmat::PrehashVerifier;
+            use p256::ecdsa::{Signature, VerifyingKey};
 
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        feature = "non-contract-usage",
-        any(not(feature = "unit-testing"), test),
-    ))]
-    {
-        use p256::ecdsa::signature::hazmat::PrehashVerifier;
-        use p256::ecdsa::{Signature, VerifyingKey};
-
-        let Ok(verifying_key) = VerifyingKey::from_sec1_bytes(public_key) else {
-            return false;
-        };
-        let Ok(signature) = Signature::from_bytes(signature.into()) else {
-            return false;
-        };
-        verifying_key.verify_prehash(message, &signature).is_ok()
+            let Ok(verifying_key) = VerifyingKey::from_sec1_bytes(public_key) else {
+                return false;
+            };
+            let Ok(signature) = Signature::from_bytes(signature.into()) else {
+                return false;
+            };
+            verifying_key.verify_prehash(message, &signature).is_ok()
+        }
     }
 }
 
@@ -972,44 +957,39 @@ pub fn ml_dsa_verify(
 ) -> bool {
     let message = message.as_ref();
 
-    #[cfg(any(
-        target_arch = "wasm32",
-        not(feature = "non-contract-usage"),
-        all(feature = "unit-testing", not(test)),
-    ))]
-    {
-        unsafe {
-            sys::ml_dsa_verify(
-                signature.len() as _,
-                signature.as_ptr() as _,
-                message.len() as _,
-                message.as_ptr() as _,
-                public_key.len() as _,
-                public_key.as_ptr() as _,
-            ) == 1
+    cfg_select! {
+        any(
+            target_arch = "wasm32",
+            not(feature = "non-contract-usage"),
+            all(feature = "unit-testing", not(test)),
+        ) => {
+            unsafe {
+                sys::ml_dsa_verify(
+                    signature.len() as _,
+                    signature.as_ptr() as _,
+                    message.len() as _,
+                    message.as_ptr() as _,
+                    public_key.len() as _,
+                    public_key.as_ptr() as _,
+                ) == 1
+            }
         }
-    }
+        _ => {
+            // Kept here rather than in `near-sdk-env` (where the sha3 helpers live) because the
+            // off-chain verifier is `near-crypto`, which pulls a non-optional aws-lc-rs C build that
+            // cannot compile for wasm32. `near-sdk-env` has to build for wasm32 unconditionally and
+            // has no `non-contract-usage` split, so this stays next to `ed25519_verify` and
+            // `p256_verify`, which are gated the same way.
+            use near_crypto::{MlDsa65PublicKey, MlDsa65Signature, PublicKey, Signature};
 
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        feature = "non-contract-usage",
-        any(not(feature = "unit-testing"), test),
-    ))]
-    {
-        // Kept here rather than in `near-sdk-env` (where the sha3 helpers live) because the
-        // off-chain verifier is `near-crypto`, which pulls a non-optional aws-lc-rs C build that
-        // cannot compile for wasm32. `near-sdk-env` has to build for wasm32 unconditionally and
-        // has no `non-contract-usage` split, so this stays next to `ed25519_verify` and
-        // `p256_verify`, which are gated the same way.
-        use near_crypto::{MlDsa65PublicKey, MlDsa65Signature, PublicKey, Signature};
-
-        let Ok(signature) = MlDsa65Signature::try_from(&signature[..]) else {
-            return false;
-        };
-        let Ok(public_key) = MlDsa65PublicKey::try_from(&public_key[..]) else {
-            return false;
-        };
-        Signature::MLDSA65(signature).verify(message, &PublicKey::MLDSA65(public_key))
+            let Ok(signature) = MlDsa65Signature::try_from(&signature[..]) else {
+                return false;
+            };
+            let Ok(public_key) = MlDsa65PublicKey::try_from(&public_key[..]) else {
+                return false;
+            };
+            Signature::MLDSA65(signature).verify(message, &PublicKey::MLDSA65(public_key))
+        }
     }
 }
 
@@ -2666,35 +2646,30 @@ pub fn promise_yield_resume_with_yield_id(yield_id: &[u8], data: impl AsRef<[u8]
 pub fn universal_state_init_to_account_id(
     state_init: &RawStateInit,
 ) -> Result<AccountId, StateInitError> {
-    #[cfg(any(
-        target_arch = "wasm32",
-        not(feature = "non-contract-usage"),
-        all(feature = "unit-testing", not(test)),
-    ))]
-    {
-        let state_init = state_init.as_ref();
-        let status = unsafe {
-            sys::universal_state_init_to_account_id(
-                state_init.len() as _,
-                state_init.as_ptr() as _,
-                ATOMIC_OP_REGISTER,
-            )
-        };
-        match status {
-            0 => Ok(assert_valid_account_id(expect_register(read_register(ATOMIC_OP_REGISTER)))),
-            1 => Err(StateInitError::Malformed),
-            2 => Err(StateInitError::NonCanonical),
-            _ => abort(),
+    cfg_select! {
+        any(
+            target_arch = "wasm32",
+            not(feature = "non-contract-usage"),
+            all(feature = "unit-testing", not(test)),
+        ) => {
+            let state_init = state_init.as_ref();
+            let status = unsafe {
+                sys::universal_state_init_to_account_id(
+                    state_init.len() as _,
+                    state_init.as_ptr() as _,
+                    ATOMIC_OP_REGISTER,
+                )
+            };
+            match status {
+                0 => Ok(assert_valid_account_id(expect_register(read_register(ATOMIC_OP_REGISTER)))),
+                1 => Err(StateInitError::Malformed),
+                2 => Err(StateInitError::NonCanonical),
+                _ => abort(),
+            }
         }
-    }
-
-    #[cfg(all(
-        not(target_arch = "wasm32"),
-        feature = "non-contract-usage",
-        any(not(feature = "unit-testing"), test),
-    ))]
-    {
-        state_init.try_derive_account_id()
+        _ => {
+            state_init.try_derive_account_id()
+        }
     }
 }
 
