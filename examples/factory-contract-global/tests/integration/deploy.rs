@@ -49,3 +49,58 @@ async fn test_deploy_global_contract() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+#[tokio::test]
+async fn test_deploy_global_contract_rejects_duplicate_name() -> anyhow::Result<()> {
+    let (_node, alice, factory_id) = setup().await?;
+    let code = build_contract("../status-message").await?;
+    let mut different_code = code.clone();
+    different_code.push(0);
+
+    alice
+        .transaction(&factory_id)
+        .add_action(
+            FunctionCall::new("deploy_global_contract")
+                .args(json!({
+                    "name": "status_message",
+                    "code": Base64VecU8::from(code.clone()),
+                }))
+                .gas(Gas::from_tgas(20))
+                .deposit(GLOBAL_STORAGE_COST_PER_BYTE.saturating_mul(code.len() as u128)),
+        )
+        .await?
+        .result()?;
+
+    let error = alice
+        .transaction(&factory_id)
+        .add_action(
+            FunctionCall::new("deploy_global_contract")
+                .args(json!({
+                    "name": "status_message",
+                    "code": Base64VecU8::from(different_code.clone()),
+                }))
+                .gas(Gas::from_tgas(20))
+                .deposit(GLOBAL_STORAGE_COST_PER_BYTE.saturating_mul(different_code.len() as u128)),
+        )
+        .await?
+        .result()
+        .expect_err("a duplicate global contract name should fail");
+
+    assert!(
+        error
+            .to_string()
+            .contains("A global contract with this name is already registered by code hash"),
+        "{error}"
+    );
+
+    let stored_hash: Option<CryptoHash> = alice
+        .near()
+        .view(&factory_id, "get_global_contract_hash")
+        .args(json!({ "name": "status_message" }))
+        .at(Finality::Optimistic)
+        .await?;
+
+    assert_eq!(stored_hash, Some(CryptoHash::hash(&code)));
+
+    Ok(())
+}

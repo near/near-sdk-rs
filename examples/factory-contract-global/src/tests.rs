@@ -29,6 +29,63 @@ fn test_deploy_global_contract() {
 }
 
 #[test]
+#[should_panic(expected = "A global contract with this name is already registered by code hash")]
+fn test_deploy_global_contract_rejects_duplicate_name() {
+    let context = get_context(accounts(1));
+    testing_env!(context);
+
+    let mut contract = GlobalFactoryContract::default();
+    contract.deploy_global_contract("test_contract".to_string(), vec![0u8; 100].into()).detach();
+    contract.deploy_global_contract("test_contract".to_string(), vec![1u8; 100].into()).detach();
+}
+
+#[test]
+fn test_deploy_global_contract_keeps_first_duplicate_name_registration() {
+    let context = get_context(accounts(1));
+    testing_env!(context);
+
+    let mut contract = GlobalFactoryContract::default();
+    let first_code = vec![0u8; 100];
+    let expected_hash = near_sdk::env::sha256_array(&first_code);
+    contract.deploy_global_contract("test_contract".to_string(), first_code.into()).detach();
+
+    let duplicate_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        contract
+            .deploy_global_contract("test_contract".to_string(), vec![1u8; 100].into())
+            .detach();
+    }));
+
+    assert!(duplicate_result.is_err());
+    assert_eq!(
+        contract.get_global_contract_hash("test_contract".to_string()),
+        Some(expected_hash.into())
+    );
+}
+
+#[test]
+#[should_panic(expected = "A global contract with this name is already registered by account ID")]
+fn test_deploy_global_contract_by_account_id_rejects_duplicate_name() {
+    let context = get_context(accounts(1));
+    testing_env!(context);
+
+    let mut contract = GlobalFactoryContract::default();
+    contract
+        .deploy_global_contract_by_account_id(
+            "test_contract".to_string(),
+            vec![0u8; 100].into(),
+            accounts(2),
+        )
+        .detach();
+    contract
+        .deploy_global_contract_by_account_id(
+            "test_contract".to_string(),
+            vec![1u8; 100].into(),
+            accounts(3),
+        )
+        .detach();
+}
+
+#[test]
 fn test_list_global_contracts() {
     let context = get_context(accounts(1));
     testing_env!(context);

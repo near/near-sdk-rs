@@ -2,7 +2,10 @@
 mod tests;
 
 use near_sdk::json_types::{Base58CryptoHash, Base64VecU8};
-use near_sdk::{AccountId, CryptoHash, Promise, PromiseError, env, ext_contract, near};
+use near_sdk::store::IterableMap;
+use near_sdk::{
+    AccountId, BorshStorageKey, CryptoHash, Promise, PromiseError, env, ext_contract, near, require,
+};
 
 // Example contract interface that we'll deploy as a global contract
 #[ext_contract]
@@ -11,13 +14,32 @@ pub trait ExtStatusMessage {
     fn get_status(&self, account_id: AccountId) -> Option<String>;
 }
 
-#[derive(Default)]
+#[derive(BorshStorageKey)]
+#[near(serializers = [borsh])]
+enum StorageKey {
+    GlobalContractsByCodeHash,
+    GlobalContractsByAccountId,
+}
+
 #[near(contract_state)]
 pub struct GlobalFactoryContract {
     /// Store the hash of deployed global contracts for reference
-    pub global_contracts_registered_by_code_hash: std::collections::HashMap<String, CryptoHash>,
+    pub global_contracts_registered_by_code_hash: IterableMap<String, CryptoHash>,
     /// Store account IDs that have deployed global contracts
-    pub global_contracts_registered_by_account_id: std::collections::HashMap<String, AccountId>,
+    pub global_contracts_registered_by_account_id: IterableMap<String, AccountId>,
+}
+
+impl Default for GlobalFactoryContract {
+    fn default() -> Self {
+        Self {
+            global_contracts_registered_by_code_hash: IterableMap::new(
+                StorageKey::GlobalContractsByCodeHash,
+            ),
+            global_contracts_registered_by_account_id: IterableMap::new(
+                StorageKey::GlobalContractsByAccountId,
+            ),
+        }
+    }
 }
 
 #[near]
@@ -25,6 +47,11 @@ impl GlobalFactoryContract {
     /// Deploy a global contract with the given bytecode, identifiable by its code hash
     #[payable]
     pub fn deploy_global_contract(&mut self, name: String, code: Base64VecU8) -> Promise {
+        require!(
+            !self.global_contracts_registered_by_code_hash.contains_key(&name),
+            "A global contract with this name is already registered by code hash"
+        );
+
         let code_hash = env::sha256_array(&code);
         self.global_contracts_registered_by_code_hash.insert(name.clone(), code_hash);
 
@@ -39,6 +66,11 @@ impl GlobalFactoryContract {
         code: Base64VecU8,
         account_id: AccountId,
     ) -> Promise {
+        require!(
+            !self.global_contracts_registered_by_account_id.contains_key(&name),
+            "A global contract with this name is already registered by account ID"
+        );
+
         self.global_contracts_registered_by_account_id.insert(name, account_id.clone());
 
         Promise::new(account_id)
