@@ -106,7 +106,56 @@ async fn test_deploy_global_contract_rejects_duplicate_name() -> anyhow::Result<
 }
 
 #[tokio::test]
-async fn test_failed_deploy_by_account_id_does_not_register_name() -> anyhow::Result<()> {
+async fn test_duplicate_name_in_one_transaction_is_rejected() -> anyhow::Result<()> {
+    let (_node, alice, factory_id) = setup().await?;
+    let code = build_contract("../status-message").await?;
+    let mut different_code = code.clone();
+    different_code.push(0);
+
+    let error = alice
+        .transaction(&factory_id)
+        .add_action(
+            FunctionCall::new("deploy_global_contract")
+                .args(json!({
+                    "name": "status_message",
+                    "code": Base64VecU8::from(code.clone()),
+                }))
+                .gas(Gas::from_tgas(20))
+                .deposit(GLOBAL_STORAGE_COST_PER_BYTE.saturating_mul(code.len() as u128)),
+        )
+        .add_action(
+            FunctionCall::new("deploy_global_contract")
+                .args(json!({
+                    "name": "status_message",
+                    "code": Base64VecU8::from(different_code.clone()),
+                }))
+                .gas(Gas::from_tgas(20))
+                .deposit(GLOBAL_STORAGE_COST_PER_BYTE.saturating_mul(different_code.len() as u128)),
+        )
+        .await?
+        .result()
+        .expect_err("a duplicate global contract name in one transaction should fail");
+
+    assert!(
+        error
+            .to_string()
+            .contains("A global contract with this name is already registered by code hash"),
+        "{error}"
+    );
+
+    let stored_hash: Option<CryptoHash> = alice
+        .near()
+        .view(&factory_id, "get_global_contract_hash")
+        .args(json!({ "name": "status_message" }))
+        .at(Finality::Optimistic)
+        .await?;
+    assert_eq!(stored_hash, None);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_failed_deploy_by_account_id_releases_name() -> anyhow::Result<()> {
     let (_node, alice, factory_id) = setup().await?;
     let code = build_contract("../status-message").await?;
     let existing_id = factory_id.sub_account("x")?;

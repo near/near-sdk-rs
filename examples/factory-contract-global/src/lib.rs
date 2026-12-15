@@ -4,8 +4,8 @@ mod tests;
 use near_sdk::json_types::{Base58CryptoHash, Base64VecU8};
 use near_sdk::store::IterableMap;
 use near_sdk::{
-    AccountId, BorshStorageKey, CryptoHash, Gas, Promise, PromiseError, env, ext_contract, near,
-    require,
+    AccountId, BorshStorageKey, CryptoHash, Gas, Promise, PromiseError, PromiseOrValue, env,
+    ext_contract, near, require,
 };
 
 // Example contract interface that we'll deploy as a global contract
@@ -46,7 +46,7 @@ impl Default for GlobalFactoryContract {
 #[near]
 impl GlobalFactoryContract {
     /// Deploys a global contract with the given bytecode, identifiable by its code hash.
-    /// The name is registered once the deployment succeeds.
+    /// The name is reserved immediately and released if the deployment fails.
     #[payable]
     pub fn deploy_global_contract(&mut self, name: String, code: Base64VecU8) -> Promise {
         require!(
@@ -55,16 +55,17 @@ impl GlobalFactoryContract {
         );
 
         let code_hash = env::sha256_array(&code);
+        self.global_contracts_registered_by_code_hash.insert(name.clone(), code_hash);
 
         Promise::new(env::current_account_id()).deploy_global_contract(code).then(
             Self::ext_self()
-                .with_static_gas(Gas::from_tgas(5))
-                .on_global_contract_deployed_by_code_hash(name, code_hash.into()),
+                .with_static_gas(Gas::from_tgas(10))
+                .on_global_contract_deployed_by_code_hash(name),
         )
     }
 
     /// Deploys a global contract, identifiable by the provided deployer account ID.
-    /// The name is registered once the deployment succeeds.
+    /// The name is reserved immediately and released if the deployment fails.
     #[payable]
     pub fn deploy_global_contract_by_account_id(
         &mut self,
@@ -77,6 +78,8 @@ impl GlobalFactoryContract {
             "A global contract with this name is already registered by account ID"
         );
 
+        self.global_contracts_registered_by_account_id.insert(name.clone(), account_id.clone());
+
         Promise::new(account_id.clone())
             .create_account()
             .transfer(env::attached_deposit())
@@ -84,41 +87,47 @@ impl GlobalFactoryContract {
             .deploy_global_contract_by_account_id(code)
             .then(
                 Self::ext_self()
-                    .with_static_gas(Gas::from_tgas(5))
-                    .on_global_contract_deployed_by_account_id(name, account_id),
+                    .with_static_gas(Gas::from_tgas(10))
+                    .on_global_contract_deployed_by_account_id(name),
             )
     }
 
-    /// Registers `name` once the global contract deployment succeeds; fails the transaction otherwise.
+    /// Releases `name` if the deployment failed, then fails the transaction.
     #[private]
     pub fn on_global_contract_deployed_by_code_hash(
         &mut self,
         name: String,
-        code_hash: Base58CryptoHash,
         #[callback_result] result: Result<(), PromiseError>,
-    ) {
-        require!(result.is_ok(), "Global contract deployment failed");
-        require!(
-            !self.global_contracts_registered_by_code_hash.contains_key(&name),
-            "A global contract with this name is already registered by code hash"
-        );
-        self.global_contracts_registered_by_code_hash.insert(name, code_hash.into());
+    ) -> PromiseOrValue<()> {
+        if result.is_ok() {
+            return PromiseOrValue::Value(());
+        }
+        self.global_contracts_registered_by_code_hash.remove(&name);
+        PromiseOrValue::Promise(
+            Self::ext_self().with_static_gas(Gas::from_tgas(3)).fail_global_contract_deployment(),
+        )
     }
 
-    /// Registers `name` once the global contract deployment succeeds; fails the transaction otherwise.
+    /// Releases `name` if the deployment failed, then fails the transaction.
     #[private]
     pub fn on_global_contract_deployed_by_account_id(
         &mut self,
         name: String,
-        account_id: AccountId,
         #[callback_result] result: Result<(), PromiseError>,
-    ) {
-        require!(result.is_ok(), "Global contract deployment failed");
-        require!(
-            !self.global_contracts_registered_by_account_id.contains_key(&name),
-            "A global contract with this name is already registered by account ID"
-        );
-        self.global_contracts_registered_by_account_id.insert(name, account_id);
+    ) -> PromiseOrValue<()> {
+        if result.is_ok() {
+            return PromiseOrValue::Value(());
+        }
+        self.global_contracts_registered_by_account_id.remove(&name);
+        PromiseOrValue::Promise(
+            Self::ext_self().with_static_gas(Gas::from_tgas(3)).fail_global_contract_deployment(),
+        )
+    }
+
+    /// Fails the transaction after a failed deployment has been cleaned up.
+    #[private]
+    pub fn fail_global_contract_deployment(&self) {
+        env::panic_str("Global contract deployment failed")
     }
 
     /// Use an existing global contract by its code hash
