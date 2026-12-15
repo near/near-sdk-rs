@@ -21,7 +21,7 @@ async fn test_use_global_contract_by_hash() -> anyhow::Result<()> {
                     "name": "status_message",
                     "code": Base64VecU8::from(code.clone()),
                 }))
-                .gas(Gas::from_tgas(20))
+                .gas(Gas::from_tgas(30))
                 .deposit(GLOBAL_STORAGE_COST_PER_BYTE.saturating_mul(code.len() as u128)),
         )
         .await?
@@ -76,7 +76,7 @@ async fn test_use_global_contract_by_account() -> anyhow::Result<()> {
                     "code": Base64VecU8::from(code.clone()),
                     "account_id": global_id,
                 }))
-                .gas(Gas::from_tgas(30))
+                .gas(Gas::from_tgas(40))
                 .deposit(GLOBAL_STORAGE_COST_PER_BYTE.saturating_mul(code.len() as u128)),
         )
         .await?
