@@ -21,7 +21,7 @@ async fn test_deploy_global_contract() -> anyhow::Result<()> {
                     "name": "status_message",
                     "code": Base64VecU8::from(code.clone()),
                 }))
-                .gas(Gas::from_tgas(20))
+                .gas(Gas::from_tgas(30))
                 .deposit(GLOBAL_STORAGE_COST_PER_BYTE.saturating_mul(code.len() as u128)),
         )
         .await?
@@ -65,7 +65,7 @@ async fn test_deploy_global_contract_rejects_duplicate_name() -> anyhow::Result<
                     "name": "status_message",
                     "code": Base64VecU8::from(code.clone()),
                 }))
-                .gas(Gas::from_tgas(20))
+                .gas(Gas::from_tgas(30))
                 .deposit(GLOBAL_STORAGE_COST_PER_BYTE.saturating_mul(code.len() as u128)),
         )
         .await?
@@ -79,7 +79,7 @@ async fn test_deploy_global_contract_rejects_duplicate_name() -> anyhow::Result<
                     "name": "status_message",
                     "code": Base64VecU8::from(different_code.clone()),
                 }))
-                .gas(Gas::from_tgas(20))
+                .gas(Gas::from_tgas(30))
                 .deposit(GLOBAL_STORAGE_COST_PER_BYTE.saturating_mul(different_code.len() as u128)),
         )
         .await?
@@ -120,7 +120,7 @@ async fn test_duplicate_name_in_one_transaction_is_rejected() -> anyhow::Result<
                     "name": "status_message",
                     "code": Base64VecU8::from(code.clone()),
                 }))
-                .gas(Gas::from_tgas(20))
+                .gas(Gas::from_tgas(30))
                 .deposit(GLOBAL_STORAGE_COST_PER_BYTE.saturating_mul(code.len() as u128)),
         )
         .add_action(
@@ -129,7 +129,7 @@ async fn test_duplicate_name_in_one_transaction_is_rejected() -> anyhow::Result<
                     "name": "status_message",
                     "code": Base64VecU8::from(different_code.clone()),
                 }))
-                .gas(Gas::from_tgas(20))
+                .gas(Gas::from_tgas(30))
                 .deposit(GLOBAL_STORAGE_COST_PER_BYTE.saturating_mul(different_code.len() as u128)),
         )
         .await?
@@ -171,7 +171,7 @@ async fn test_failed_deploy_by_account_id_releases_name() -> anyhow::Result<()> 
                     "code": Base64VecU8::from(code.clone()),
                     "account_id": existing_id.clone(),
                 }))
-                .gas(Gas::from_tgas(30))
+                .gas(Gas::from_tgas(40))
                 .deposit(deposit),
         )
         .await?
@@ -194,7 +194,7 @@ async fn test_failed_deploy_by_account_id_releases_name() -> anyhow::Result<()> 
                     "code": Base64VecU8::from(code.clone()),
                     "account_id": existing_id,
                 }))
-                .gas(Gas::from_tgas(30))
+                .gas(Gas::from_tgas(40))
                 .deposit(deposit),
         )
         .await?;
@@ -218,7 +218,7 @@ async fn test_failed_deploy_by_account_id_releases_name() -> anyhow::Result<()> 
                     "code": Base64VecU8::from(code),
                     "account_id": retry_id.clone(),
                 }))
-                .gas(Gas::from_tgas(30))
+                .gas(Gas::from_tgas(40))
                 .deposit(deposit),
         )
         .await?
