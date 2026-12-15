@@ -1,6 +1,6 @@
 use super::*;
 use near_sdk::test_utils::{VMContextBuilder, accounts};
-use near_sdk::{AccountId, testing_env};
+use near_sdk::{AccountId, PromiseError, PromiseResult, testing_env};
 
 fn get_context(predecessor_account_id: AccountId) -> near_sdk::VMContext {
     VMContextBuilder::new()
@@ -8,6 +8,16 @@ fn get_context(predecessor_account_id: AccountId) -> near_sdk::VMContext {
         .signer_account_id(predecessor_account_id.clone())
         .predecessor_account_id(predecessor_account_id)
         .build()
+}
+
+fn set_promise_result(promise_result: PromiseResult) {
+    testing_env!(
+        get_context(accounts(1)),
+        near_sdk::test_vm_config(),
+        near_sdk::RuntimeFeesConfig::test(),
+        Default::default(),
+        vec![promise_result]
+    );
 }
 
 #[test]
@@ -83,6 +93,45 @@ fn test_deploy_global_contract_by_account_id_rejects_duplicate_name() {
             accounts(3),
         )
         .detach();
+}
+
+#[test]
+fn test_failed_deploy_by_code_hash_releases_name() {
+    let mut contract = GlobalFactoryContract::default();
+    let name = "test_contract".to_string();
+    let code_hash = near_sdk::env::sha256_array(b"contract");
+    contract.global_contracts_registered_by_code_hash.insert(name.clone(), code_hash);
+
+    set_promise_result(PromiseResult::Failed);
+    assert!(
+        !contract.on_global_contract_deployed_by_code_hash(name.clone(), Err(PromiseError::Failed))
+    );
+    assert!(!contract.global_contracts_registered_by_code_hash.contains_key(&name));
+
+    contract.global_contracts_registered_by_code_hash.insert(name.clone(), code_hash);
+    set_promise_result(PromiseResult::Successful(vec![]));
+    assert!(contract.on_global_contract_deployed_by_code_hash(name.clone(), Ok(())));
+    assert!(contract.global_contracts_registered_by_code_hash.contains_key(&name));
+}
+
+#[test]
+fn test_failed_deploy_by_account_id_releases_name() {
+    let mut contract = GlobalFactoryContract::default();
+    let name = "test_contract".to_string();
+    let account_id = accounts(2);
+    contract.global_contracts_registered_by_account_id.insert(name.clone(), account_id.clone());
+
+    set_promise_result(PromiseResult::Failed);
+    assert!(
+        !contract
+            .on_global_contract_deployed_by_account_id(name.clone(), Err(PromiseError::Failed))
+    );
+    assert!(!contract.global_contracts_registered_by_account_id.contains_key(&name));
+
+    contract.global_contracts_registered_by_account_id.insert(name.clone(), account_id);
+    set_promise_result(PromiseResult::Successful(vec![]));
+    assert!(contract.on_global_contract_deployed_by_account_id(name.clone(), Ok(())));
+    assert!(contract.global_contracts_registered_by_account_id.contains_key(&name));
 }
 
 #[test]
