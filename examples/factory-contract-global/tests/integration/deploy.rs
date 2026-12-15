@@ -106,7 +106,7 @@ async fn test_deploy_global_contract_rejects_duplicate_name() -> anyhow::Result<
 }
 
 #[tokio::test]
-async fn test_failed_deploy_by_account_id_releases_name() -> anyhow::Result<()> {
+async fn test_failed_deploy_by_account_id_does_not_register_name() -> anyhow::Result<()> {
     let (_node, alice, factory_id) = setup().await?;
     let code = build_contract("../status-message").await?;
     let existing_id = factory_id.sub_account("x")?;
@@ -149,7 +149,8 @@ async fn test_failed_deploy_by_account_id_releases_name() -> anyhow::Result<()> 
                 .deposit(deposit),
         )
         .await?;
-    let _ = failed_deploy.result();
+    let error = failed_deploy.result().expect_err("deploying to an existing account should fail");
+    assert!(error.to_string().contains("Global contract deployment failed"), "{error}");
 
     let failed_deployer: Option<near_sdk::AccountId> = alice
         .near()

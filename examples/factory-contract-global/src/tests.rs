@@ -27,14 +27,20 @@ fn test_deploy_global_contract() {
 
     let mut contract = GlobalFactoryContract::default();
     let code = vec![0u8; 100]; // Mock bytecode
+    let expected_hash = near_sdk::env::sha256_array(&code);
 
     contract.deploy_global_contract("test_contract".to_string(), code.clone().into()).detach();
+    set_promise_result(PromiseResult::Successful(vec![]));
+    contract.on_global_contract_deployed_by_code_hash(
+        "test_contract".to_string(),
+        expected_hash.into(),
+        Ok(()),
+    );
 
     // Check that the contract was recorded
     let stored_hash = contract.get_global_contract_hash("test_contract".to_string());
     assert!(stored_hash.is_some());
 
-    let expected_hash = near_sdk::env::sha256_array(&code);
     assert_eq!(stored_hash.unwrap(), expected_hash);
 }
 
@@ -45,31 +51,17 @@ fn test_deploy_global_contract_rejects_duplicate_name() {
     testing_env!(context);
 
     let mut contract = GlobalFactoryContract::default();
-    contract.deploy_global_contract("test_contract".to_string(), vec![0u8; 100].into()).detach();
-    contract.deploy_global_contract("test_contract".to_string(), vec![1u8; 100].into()).detach();
-}
-
-#[test]
-fn test_deploy_global_contract_keeps_first_duplicate_name_registration() {
-    let context = get_context(accounts(1));
-    testing_env!(context);
-
-    let mut contract = GlobalFactoryContract::default();
     let first_code = vec![0u8; 100];
-    let expected_hash = near_sdk::env::sha256_array(&first_code);
-    contract.deploy_global_contract("test_contract".to_string(), first_code.into()).detach();
-
-    let duplicate_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        contract
-            .deploy_global_contract("test_contract".to_string(), vec![1u8; 100].into())
-            .detach();
-    }));
-
-    assert!(duplicate_result.is_err());
-    assert_eq!(
-        contract.get_global_contract_hash("test_contract".to_string()),
-        Some(expected_hash.into())
+    contract
+        .deploy_global_contract("test_contract".to_string(), first_code.clone().into())
+        .detach();
+    set_promise_result(PromiseResult::Successful(vec![]));
+    contract.on_global_contract_deployed_by_code_hash(
+        "test_contract".to_string(),
+        near_sdk::env::sha256_array(&first_code).into(),
+        Ok(()),
     );
+    contract.deploy_global_contract("test_contract".to_string(), vec![1u8; 100].into()).detach();
 }
 
 #[test]
@@ -86,6 +78,12 @@ fn test_deploy_global_contract_by_account_id_rejects_duplicate_name() {
             accounts(2),
         )
         .detach();
+    set_promise_result(PromiseResult::Successful(vec![]));
+    contract.on_global_contract_deployed_by_account_id(
+        "test_contract".to_string(),
+        accounts(2),
+        Ok(()),
+    );
     contract
         .deploy_global_contract_by_account_id(
             "test_contract".to_string(),
@@ -96,42 +94,40 @@ fn test_deploy_global_contract_by_account_id_rejects_duplicate_name() {
 }
 
 #[test]
-fn test_failed_deploy_by_code_hash_releases_name() {
+#[should_panic(expected = "Global contract deployment failed")]
+fn test_failed_deploy_by_code_hash_does_not_register_name() {
     let mut contract = GlobalFactoryContract::default();
-    let name = "test_contract".to_string();
-    let code_hash = near_sdk::env::sha256_array(b"contract");
-    contract.global_contracts_registered_by_code_hash.insert(name.clone(), code_hash);
-
     set_promise_result(PromiseResult::Failed);
-    assert!(
-        !contract.on_global_contract_deployed_by_code_hash(name.clone(), Err(PromiseError::Failed))
+    contract.on_global_contract_deployed_by_code_hash(
+        "test_contract".to_string(),
+        near_sdk::env::sha256_array(b"contract").into(),
+        Err(PromiseError::Failed),
     );
-    assert!(!contract.global_contracts_registered_by_code_hash.contains_key(&name));
-
-    contract.global_contracts_registered_by_code_hash.insert(name.clone(), code_hash);
-    set_promise_result(PromiseResult::Successful(vec![]));
-    assert!(contract.on_global_contract_deployed_by_code_hash(name.clone(), Ok(())));
-    assert!(contract.global_contracts_registered_by_code_hash.contains_key(&name));
 }
 
 #[test]
-fn test_failed_deploy_by_account_id_releases_name() {
+#[should_panic(expected = "Global contract deployment failed")]
+fn test_failed_deploy_by_account_id_does_not_register_name() {
+    let mut contract = GlobalFactoryContract::default();
+    set_promise_result(PromiseResult::Failed);
+    contract.on_global_contract_deployed_by_account_id(
+        "test_contract".to_string(),
+        accounts(2),
+        Err(PromiseError::Failed),
+    );
+}
+
+#[test]
+#[should_panic(expected = "A global contract with this name is already registered by code hash")]
+fn test_deploy_callback_rejects_name_registered_meanwhile() {
     let mut contract = GlobalFactoryContract::default();
     let name = "test_contract".to_string();
-    let account_id = accounts(2);
-    contract.global_contracts_registered_by_account_id.insert(name.clone(), account_id.clone());
+    let code_hash = near_sdk::env::sha256_array(b"contract");
 
-    set_promise_result(PromiseResult::Failed);
-    assert!(
-        !contract
-            .on_global_contract_deployed_by_account_id(name.clone(), Err(PromiseError::Failed))
-    );
-    assert!(!contract.global_contracts_registered_by_account_id.contains_key(&name));
-
-    contract.global_contracts_registered_by_account_id.insert(name.clone(), account_id);
     set_promise_result(PromiseResult::Successful(vec![]));
-    assert!(contract.on_global_contract_deployed_by_account_id(name.clone(), Ok(())));
-    assert!(contract.global_contracts_registered_by_account_id.contains_key(&name));
+    contract.on_global_contract_deployed_by_code_hash(name.clone(), code_hash.into(), Ok(()));
+    set_promise_result(PromiseResult::Successful(vec![]));
+    contract.on_global_contract_deployed_by_code_hash(name, code_hash.into(), Ok(()));
 }
 
 #[test]
@@ -143,6 +139,12 @@ fn test_list_global_contracts() {
     let code = vec![0u8; 100];
 
     contract.deploy_global_contract("test_contract".to_string(), code.clone().into()).detach();
+    set_promise_result(PromiseResult::Successful(vec![]));
+    contract.on_global_contract_deployed_by_code_hash(
+        "test_contract".to_string(),
+        near_sdk::env::sha256_array(&code).into(),
+        Ok(()),
+    );
 
     let contracts = contract.get_global_contracts_registered_by_code_hash();
 
