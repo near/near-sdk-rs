@@ -41,6 +41,8 @@ impl Contract {
         // Not `insert`: it would read the root state as the previous value and fail to
         // deserialize it.
         self.map.set(u32::from_le_bytes(*b"TATE"), Some(self.calls));
+        // An entry at any other key is still flushed.
+        self.map.set(0, Some(self.calls));
         borsh::to_vec(self).unwrap()
     }
 

@@ -21,9 +21,12 @@ async fn root_state_is_the_last_write() -> anyhow::Result<()> {
         assert_eq!(contract.view_state().await?[&b"STATE"[..]], expected);
 
         // The first call fails to read the state if `new` left anything else at the key.
-        for _ in 0..2 {
+        for calls in 1..=2u64 {
             let state: Vec<u8> = contract.call("call").transact().await?.json()?;
-            assert_eq!(contract.view_state().await?[&b"STATE"[..]], state);
+            let storage = contract.view_state().await?;
+            assert_eq!(storage[&b"STATE"[..]], state);
+            // The map's entry at another key is still written.
+            assert_eq!(storage[&b"S\0\0\0\0"[..]], calls.to_le_bytes());
             // A failed call writes nothing.
             assert!(contract.call("try_call").transact().await?.is_failure());
             assert_eq!(contract.view_state().await?[&b"STATE"[..]], state);

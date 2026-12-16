@@ -103,10 +103,16 @@ mod tests {
         };
         // e.g. prefix `S` and the key `TATE` make the storage key `STATE`.
         state.map.insert(u32::from_le_bytes(key[1..].try_into().unwrap()), 2);
+        // An entry at any other key is still flushed.
+        state.map.insert(0, 3);
 
         let data = borsh::to_vec(&state).unwrap();
         state.__near_state_write_and_drop();
         assert_eq!(env::storage_read(key), Some(data));
+        assert_eq!(
+            env::storage_read(&[&key[..1], &[0; 4][..]].concat()),
+            Some(3u64.to_le_bytes().to_vec())
+        );
     }
 
     /// The record at the state key is the state, whatever the state's fields write to that
