@@ -16,5 +16,5 @@ pub extern "C" fn private_method() {
     let mut contract = <Hello as ::near_sdk::state::ContractState>::state_read()
         .unwrap_or_default();
     Hello::private_method(&mut contract);
-    <Hello as ::near_sdk::state::ContractState>::state_write(&contract);
+    <Hello as ::near_sdk::state::ContractState>::state_write_and_drop(contract);
 }

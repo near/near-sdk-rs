@@ -15,7 +15,7 @@ pub extern "C" fn new() {
     let contract = Hello::new();
     match contract {
         ::std::result::Result::Ok(contract) => {
-            <Hello as ::near_sdk::state::ContractState>::state_write(&contract);
+            <Hello as ::near_sdk::state::ContractState>::state_write_and_drop(contract);
         }
         ::std::result::Result::Err(err) => ::near_sdk::FunctionError::panic(&err),
     }

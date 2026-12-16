@@ -266,7 +266,7 @@ impl ImplItemMethodInfo {
         let contract_ser = || {
             let struct_type = &self.struct_type;
             quote! {
-                <#struct_type as ::near_sdk::state::ContractState>::state_write(&contract);
+                <#struct_type as ::near_sdk::state::ContractState>::state_write_and_drop(contract);
             }
         };
 
