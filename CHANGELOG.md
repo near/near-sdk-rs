@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reject oversized Base58 inputs for `PublicKey`, `PublicKeyHandle`, and `GlobalContractId::CodeHash` without decoding the entire string ([#1728](https://github.com/near/near-sdk-rs/pull/1728))
 - *(collections)* return None from TreeMap Cursor::last when exhausted ([#1727](https://github.com/near/near-sdk-rs/pull/1727))
 
 ### Changed
