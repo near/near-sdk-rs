@@ -265,8 +265,10 @@ impl ImplItemMethodInfo {
 
         let contract_ser = || {
             let struct_type = &self.struct_type;
+            // Serializes the state, drops it, then writes it: the root state is the last
+            // write, after the writes its fields make when dropped.
             quote! {
-                <#struct_type as ::near_sdk::state::ContractState>::state_write_and_drop(contract);
+                <#struct_type as ::near_sdk::state::ContractState>::__near_state_write_and_drop(contract);
             }
         };
 

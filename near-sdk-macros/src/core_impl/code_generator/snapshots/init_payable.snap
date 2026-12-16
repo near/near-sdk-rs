@@ -28,5 +28,5 @@ pub extern "C" fn method() {
         ::near_sdk::env::panic_str("The contract has already been initialized");
     }
     let contract = Hello::method(&mut k);
-    <Hello as ::near_sdk::state::ContractState>::state_write_and_drop(contract);
+    <Hello as ::near_sdk::state::ContractState>::__near_state_write_and_drop(contract);
 }

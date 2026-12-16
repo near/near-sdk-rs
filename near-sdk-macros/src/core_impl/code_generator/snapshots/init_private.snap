@@ -17,5 +17,5 @@ pub extern "C" fn new() {
         ::near_sdk::env::panic_str("The contract has already been initialized");
     }
     let contract = Hello::new();
-    <Hello as ::near_sdk::state::ContractState>::state_write_and_drop(contract);
+    <Hello as ::near_sdk::state::ContractState>::__near_state_write_and_drop(contract);
 }
