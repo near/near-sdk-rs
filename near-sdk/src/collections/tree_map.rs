@@ -834,6 +834,9 @@ where
     }
 
     fn last(mut self) -> Option<Self::Item> {
+        // An empty range or an exhausted cursor has no last element, even when the far end is
+        // unbounded, so check this before taking the max/min shortcut below.
+        self.key.as_ref()?;
         if self.asc && matches!(self.hi, Bound::Unbounded) {
             self.map.max().and_then(|k| self.map.get(&k).map(|v| (k, v)))
         } else if !self.asc && matches!(self.lo, Bound::Unbounded) {
@@ -1852,6 +1855,37 @@ mod tests {
             map.range((Bound::Excluded(0), Bound::Unbounded)).collect::<Vec<(u32, u32)>>(),
             map.iter().collect::<Vec<(u32, u32)>>()
         );
+
+        map.clear();
+    }
+
+    #[test]
+    fn test_last_without_remaining_elements() {
+        let mut map: TreeMap<u32, u32> = TreeMap::new(next_trie_id());
+        for k in [10, 20, 30, 40, 50] {
+            map.insert(&k, &k);
+        }
+
+        // Empty ranges and cursors that start past the end.
+        assert_eq!(map.range((Bound::Excluded(50), Bound::Unbounded)).last(), None);
+        assert_eq!(map.iter_from(50).last(), None);
+        assert_eq!(map.iter_rev_from(10).last(), None);
+
+        // Cursors that have been driven to the end.
+        let mut iter = map.iter();
+        iter.by_ref().for_each(drop);
+        assert_eq!(iter.last(), None);
+        let mut iter = map.iter_rev();
+        iter.by_ref().for_each(drop);
+        assert_eq!(iter.last(), None);
+
+        // Cursors with elements left still return the far end.
+        assert_eq!(map.range((Bound::Excluded(30), Bound::Unbounded)).last(), Some((50, 50)));
+        assert_eq!(map.iter_from(10).last(), Some((50, 50)));
+        assert_eq!(map.iter_rev_from(50).last(), Some((10, 10)));
+        let mut iter = map.iter_rev();
+        assert_eq!(iter.next(), Some((50, 50)));
+        assert_eq!(iter.last(), Some((10, 10)));
 
         map.clear();
     }
