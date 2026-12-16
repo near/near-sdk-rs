@@ -274,7 +274,8 @@ impl std::str::FromStr for PublicKey {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let (curve, key_data) = PublicKey::split_key_type_data(value)?;
-        let data = base58::decode(key_data)?;
+        // Bounded, so an oversized string fails fast instead of being decoded in full.
+        let data = base58::decode_bounded(key_data, curve.data_len())?;
         Self::from_parts(curve, data)
     }
 }
@@ -316,9 +317,10 @@ impl From<B58Error> for ParsePublicKeyError {
 
 impl std::error::Error for ParsePublicKeyError {}
 
-/// Decodes base58 `data` that must be exactly `N` bytes long.
+/// Decodes base58 `data` that must be exactly `N` bytes long. Input that can't fit `N` bytes is
+/// rejected without decoding it in full.
 fn decode_base58<const N: usize>(data: &str) -> Result<[u8; N], ParsePublicKeyError> {
-    let data = base58::decode(data)?;
+    let data = base58::decode_bounded(data, N)?;
     data.try_into().map_err(|data: Vec<u8>| ParsePublicKeyError {
         kind: ParsePublicKeyErrorKind::InvalidLength(data.len()),
     })
@@ -819,15 +821,61 @@ mod tests {
             kind(&format!("ml-dsa-65-hash:{short}")),
             ParsePublicKeyErrorKind::InvalidLength(31)
         ));
+        // Too long to fit the key: rejected before a full decode, like `Base58CryptoHash`.
         assert!(matches!(
             kind(&format!("ed25519:{long}")),
-            ParsePublicKeyErrorKind::InvalidLength(33)
+            ParsePublicKeyErrorKind::Base58(B58Error::BufferTooSmall)
         ));
         // No prefix defaults to ed25519, like `PublicKey`.
         assert_eq!(
             bs58::encode([7u8; 32]).into_string().parse::<PublicKeyHandle>().unwrap(),
             PublicKeyHandle::ED25519([7; 32])
         );
+    }
+
+    #[test]
+    fn oversized_base58_is_rejected_before_decoding() {
+        // Decoding is quadratic in the length: a full decode of these takes seconds.
+        let digits = "z".repeat(1_000_000);
+        let too_long = |kind: ParsePublicKeyErrorKind| {
+            matches!(kind, ParsePublicKeyErrorKind::Base58(B58Error::BufferTooSmall))
+        };
+        for prefix in ["", "ed25519:", "secp256k1:", "ml-dsa-65:"] {
+            let err = format!("{prefix}{digits}").parse::<PublicKey>().unwrap_err();
+            assert!(too_long(err.kind), "PublicKey {prefix}");
+        }
+        for prefix in ["", "ed25519:", "secp256k1:", "ml-dsa-65-hash:"] {
+            let err = format!("{prefix}{digits}").parse::<PublicKeyHandle>().unwrap_err();
+            assert!(too_long(err.kind), "PublicKeyHandle {prefix}");
+        }
+    }
+
+    #[test]
+    fn longest_and_shortest_encodings_still_parse() {
+        // All 0xFF bytes is the longest encoding of each size, all zeros the shortest.
+        for curve in [CurveType::ED25519, CurveType::SECP256K1, CurveType::MLDSA65] {
+            for byte in [0x00, 0xFF] {
+                let key = PublicKey::from_parts(curve, vec![byte; curve.data_len()]).unwrap();
+                assert_eq!(key.to_string().parse::<PublicKey>().unwrap(), key);
+            }
+            // One byte too many no longer fits.
+            let long =
+                format!("{curve}:{}", bs58::encode(vec![0xFF; curve.data_len() + 1]).into_string());
+            assert!(matches!(
+                long.parse::<PublicKey>().unwrap_err().kind,
+                ParsePublicKeyErrorKind::Base58(B58Error::BufferTooSmall)
+            ));
+        }
+        for handle in [
+            PublicKeyHandle::ED25519([0xFF; 32]),
+            PublicKeyHandle::SECP256K1([0xFF; 64]),
+            PublicKeyHandle::MLDSA65Hash([0xFF; 32]),
+            PublicKeyHandle::ED25519([0; 32]),
+            PublicKeyHandle::SECP256K1([0; 64]),
+            PublicKeyHandle::MLDSA65Hash([0; 32]),
+        ] {
+            assert_eq!(handle.to_string().parse::<PublicKeyHandle>().unwrap(), handle);
+        }
     }
 
     #[test]
