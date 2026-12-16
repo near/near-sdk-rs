@@ -250,13 +250,24 @@ impl ImplItemMethodInfo {
                 let contract = #struct_type::#ident(#arg_list);
             },
 
-            View(view_method) => {
-                if let Some(receiver) = &view_method.receiver {
-                    contract_deser(receiver)
-                } else {
-                    quote! {}
-                }
-            }
+            // A `&self` method never writes the root state, so a state built by `Default`
+            // is not persisted. It is never dropped either, so the writes its fields have
+            // pending (e.g. `store::Lazy::new`) are not made: they would fail a view call.
+            View(view_method) => match &view_method.receiver {
+                Some(receiver) if receiver.reference.is_some() => quote! {
+                    let contract = <#struct_type as ::near_sdk::state::ContractState>::state_read();
+                    let __near_default_state;
+                    let contract = match &contract {
+                        ::std::option::Option::Some(contract) => contract,
+                        ::std::option::Option::None => {
+                            __near_default_state = ::std::mem::ManuallyDrop::new(<#struct_type as ::std::default::Default>::default());
+                            &*__near_default_state
+                        }
+                    };
+                },
+                Some(receiver) => contract_deser(receiver),
+                None => quote! {},
+            },
         }
     }
 

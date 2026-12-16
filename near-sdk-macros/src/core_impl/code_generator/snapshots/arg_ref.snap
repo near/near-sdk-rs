@@ -24,7 +24,16 @@ pub extern "C" fn method() {
         }
         None => ::near_sdk::env::panic_str("Expected input since method has arguments."),
     };
-    let contract = <Hello as ::near_sdk::state::ContractState>::state_read()
-        .unwrap_or_default();
+    let contract = <Hello as ::near_sdk::state::ContractState>::state_read();
+    let __near_default_state;
+    let contract = match &contract {
+        ::std::option::Option::Some(contract) => contract,
+        ::std::option::Option::None => {
+            __near_default_state = ::std::mem::ManuallyDrop::new(
+                <Hello as ::std::default::Default>::default(),
+            );
+            &*__near_default_state
+        }
+    };
     Hello::method(&contract, &k);
 }

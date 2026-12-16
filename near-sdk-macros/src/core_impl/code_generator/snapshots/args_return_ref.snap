@@ -6,8 +6,17 @@ expression: pretty_print_syn_str(&actual).unwrap()
 #[unsafe(no_mangle)]
 pub extern "C" fn method() {
     ::near_sdk::env::setup_panic_hook();
-    let contract = <Hello as ::near_sdk::state::ContractState>::state_read()
-        .unwrap_or_default();
+    let contract = <Hello as ::near_sdk::state::ContractState>::state_read();
+    let __near_default_state;
+    let contract = match &contract {
+        ::std::option::Option::Some(contract) => contract,
+        ::std::option::Option::None => {
+            __near_default_state = ::std::mem::ManuallyDrop::new(
+                <Hello as ::std::default::Default>::default(),
+            );
+            &*__near_default_state
+        }
+    };
     let result = Hello::method(&contract);
     let result = match near_sdk::serde_json::to_vec(&result) {
         Ok(v) => v,
