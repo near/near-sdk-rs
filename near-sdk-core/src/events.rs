@@ -2,40 +2,71 @@ use std::borrow::Cow;
 
 /// Wraps an event payload with its [NEP-297](https://github.com/near/NEPs/blob/master/neps/nep-0297.md) metadata.
 ///
-/// `standard`, `version`, and `event` map directly to the NEP-297 fields. The payload is stored by
-/// reference under `data` so callers retain type safety and avoid eager serialization.
+/// Use [`Self::new`] for plain data and [`Self::new_tagged`] for a payload that already
+/// supplies its own `event` and optional `data` fields.
 ///
 /// # Type Parameters
 /// - `T`: Event payload that is borrowed so it can be serialized lazily. Must implement
 ///   `serde::Serialize` to use the serialization helpers available with the `serde` feature.
 #[derive(Debug)]
-#[cfg_attr(
-    feature = "serde",
-    derive(serde::Serialize),
-    serde(bound(serialize = "T: serde::Serialize"))
-)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Nep297Event<'a, T> {
     standard: Cow<'a, str>,
     version: Cow<'a, str>,
-
-    // NEP-297 expects the payload to contribute the `event` key, so skip our copy to prevent duplicates.
-    #[cfg_attr(feature = "serde", serde(skip_serializing))]
-    event: Cow<'a, str>,
-
-    // Flatten the payload so its `event`/`data` keys appear alongside the NEP-297 metadata.
     #[cfg_attr(feature = "serde", serde(flatten))]
-    data: &'a T,
+    body: EventBody<'a, T>,
+}
+
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(untagged))]
+enum EventBody<'a, T> {
+    Plain {
+        event: Cow<'a, str>,
+        data: &'a T,
+    },
+    Tagged {
+        #[cfg_attr(feature = "serde", serde(skip))]
+        event: Cow<'a, str>,
+        #[cfg_attr(feature = "serde", serde(flatten))]
+        data: &'a T,
+    },
 }
 
 impl<'a, T> Nep297Event<'a, T> {
-    /// Constructs a new NEP-297 wrapper from the provided metadata and payload.
+    /// Emits `event` as the event name and nests the entire payload under `data`.
+    ///
+    /// This includes payloads with fields named `event` or `data`. A unit value serializes
+    /// as `"data": null`. To preserve the previous flattening behavior for an already
+    /// tagged payload, switch to [`Self::new_tagged`] with the same arguments.
     pub fn new<S, V, E>(standard: S, version: V, event: E, data: &'a T) -> Self
     where
         S: Into<Cow<'a, str>>,
         V: Into<Cow<'a, str>>,
         E: Into<Cow<'a, str>>,
     {
-        Self { standard: standard.into(), version: version.into(), event: event.into(), data }
+        Self {
+            standard: standard.into(),
+            version: version.into(),
+            body: EventBody::Plain { event: event.into(), data },
+        }
+    }
+
+    /// Flattens a tagged event alongside `standard` and `version`.
+    ///
+    /// Use this for enums with `#[serde(tag = "event", content = "data")]`.
+    /// The payload supplies the serialized event name, including any Serde rename.
+    /// The `event` argument is only used by [`Self::event`].
+    pub fn new_tagged<S, V, E>(standard: S, version: V, event: E, data: &'a T) -> Self
+    where
+        S: Into<Cow<'a, str>>,
+        V: Into<Cow<'a, str>>,
+        E: Into<Cow<'a, str>>,
+    {
+        Self {
+            standard: standard.into(),
+            version: version.into(),
+            body: EventBody::Tagged { event: event.into(), data },
+        }
     }
 
     /// Returns the NEP-297 standard identifier associated with this event.
@@ -48,14 +79,18 @@ impl<'a, T> Nep297Event<'a, T> {
         &self.version
     }
 
-    /// Returns the snake-cased event name used in the emitted log.
+    /// Returns the event name passed to the constructor.
     pub fn event(&self) -> &str {
-        &self.event
+        match &self.body {
+            EventBody::Plain { event, .. } | EventBody::Tagged { event, .. } => event,
+        }
     }
 
     /// Returns raw payload without serializing or extracting the value stored under the `data` key.
     pub fn data_raw(&self) -> &'a T {
-        self.data
+        match self.body {
+            EventBody::Plain { data, .. } | EventBody::Tagged { data, .. } => data,
+        }
     }
 }
 
