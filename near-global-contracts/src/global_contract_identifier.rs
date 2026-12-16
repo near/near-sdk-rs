@@ -59,7 +59,13 @@ pub enum GlobalContractId {
     /// want an immutable dependency.
     #[cfg_attr(feature = "serde", serde(rename = "hash"))]
     CodeHash(
-        #[cfg_attr(feature = "serde", serde_as(as = "::serde_with::base58::Base58"))] CryptoHash,
+        // `Base58CryptoHash` rather than `serde_with::base58::Base58`: same string, but it stops
+        // decoding once the input can't fit 32 bytes, so an oversized hash is rejected cheaply.
+        #[cfg_attr(
+            feature = "serde",
+            serde_as(as = "::serde_with::FromInto<::near_sdk_core::json_types::Base58CryptoHash>")
+        )]
+        CryptoHash,
     ) = 0,
     /// Reference the contract by the account that deployed it globally.
     ///
@@ -183,6 +189,22 @@ mod tests {
         // Round-trips back to the same Base58 string, and deserialization is stable.
         assert_eq!(serde_json::to_string(&id).unwrap(), json);
         assert_eq!(serde_json::from_str::<GlobalContractId>(json).unwrap(), id);
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn test_global_contract_id_json_rejects_oversized_hash() {
+        // Decoding is quadratic in the length: a full decode of this takes seconds.
+        let json = format!(r#"{{"hash":"{}"}}"#, "z".repeat(200_000));
+        let err = serde_json::from_str::<GlobalContractId>(&json).unwrap_err().to_string();
+        assert!(err.contains("too small"), "{err}");
+
+        // The longest and shortest 32-byte hashes still round-trip.
+        for hash in [[0xFF; 32], [0; 32]] {
+            let id = GlobalContractId::CodeHash(hash);
+            let json = serde_json::to_string(&id).unwrap();
+            assert_eq!(serde_json::from_str::<GlobalContractId>(&json).unwrap(), id);
+        }
     }
 
     #[cfg(feature = "serde")]

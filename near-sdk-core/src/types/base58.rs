@@ -41,6 +41,10 @@ fn digit(c: u8, index: usize) -> Result<u64, Error> {
 }
 
 /// Decodes `input`, returning the same bytes or error as `bs58::decode(input).into_vec()`.
+///
+/// Test-only: an unbounded decode takes time quadratic in the input length, so parsers use
+/// [`decode_bounded`] with the size they expect.
+#[cfg(test)]
 pub(crate) fn decode(input: &str) -> Result<Vec<u8>, Error> {
     decode_bytes(input.as_bytes(), usize::MAX)
 }
