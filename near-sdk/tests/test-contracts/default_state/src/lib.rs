@@ -7,6 +7,7 @@
 
 use near_sdk::store::{IterableMap, Lazy, LazyOption, LookupMap, TreeMap, UnorderedMap, Vector};
 use near_sdk::{env, near};
+use std::cell::RefCell;
 
 /// Stands in for any state field whose teardown writes to storage.
 #[near(serializers = [borsh])]
@@ -27,6 +28,8 @@ pub struct DefaultState {
     iterable_map: IterableMap<u64, u64>,
     unordered_map: UnorderedMap<u64, u64>,
     tree_map: TreeMap<u64, u64>,
+    /// Written by a `&self` method.
+    interior: RefCell<LookupMap<u64, u64>>,
     writes_on_drop: WritesOnDrop,
 }
 
@@ -40,6 +43,7 @@ impl Default for DefaultState {
             iterable_map: IterableMap::new(b"f"),
             unordered_map: UnorderedMap::new(b"h"),
             tree_map: TreeMap::new(b"j"),
+            interior: RefCell::new(LookupMap::new(b"k")),
             writes_on_drop: WritesOnDrop,
         };
         state.vector.push(1);
@@ -73,5 +77,14 @@ impl DefaultState {
 
     pub fn set(&mut self, value: u64) {
         *self.lazy = value;
+    }
+
+    /// Leaves a write pending that only dropping the state makes.
+    pub fn poke(&self, value: u64) {
+        self.interior.borrow_mut().insert(0, value);
+    }
+
+    pub fn peek(&self) -> Option<u64> {
+        self.interior.borrow().get(&0).copied()
     }
 }

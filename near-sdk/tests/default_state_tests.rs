@@ -24,10 +24,20 @@ async fn ref_self_methods_write_nothing_on_default_state() -> anyhow::Result<()>
         }
     }
 
+    // The same goes for a write the method itself leaves pending in the default state.
+    contract.call("poke").args_json((3,)).transact().await?.into_result()?;
+    assert!(contract.view_state().await?.is_empty(), "`poke` wrote to storage");
+
     // A `&mut self` method still persists the default state and all pending writes.
     contract.call("set").args_json((5,)).transact().await?.into_result()?;
     assert!(contract.view_state().await?.contains_key(&b"dropped"[..]));
     // (Not a view call: the loaded state has the field that writes when dropped.)
     assert_eq!(contract.call("sum").transact().await?.json::<u64>()?, 11);
+
+    // A state read from storage is still dropped by a `&self` method, which makes the
+    // write the method left pending.
+    assert_eq!(contract.call("peek").transact().await?.json::<Option<u64>>()?, None);
+    contract.call("poke").args_json((3,)).transact().await?.into_result()?;
+    assert_eq!(contract.call("peek").transact().await?.json::<Option<u64>>()?, Some(3));
     Ok(())
 }
