@@ -82,3 +82,25 @@ async fn returned_promise_and_reference_still_work() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+/// A hand-written `ContractState` impl that overrides `state_write` and `state_read` keeps
+/// its stored format: generated wrappers write the state through `state_write`.
+#[tokio::test]
+async fn hand_written_state_format_is_kept() -> anyhow::Result<()> {
+    let wasm = common::build_test_contract("state_custom_format").await?;
+    let sandbox = near_workspaces::sandbox_with_version("2.14.0").await?;
+    let contract = sandbox.dev_deploy(&wasm).await?;
+
+    for calls in 1..=3u32 {
+        // Every call after the first fails if the first did not write the format that
+        // `state_read` expects.
+        let result = contract.call("call").transact().await?.into_result()?;
+        assert_eq!(result.json::<u32>()?, calls);
+        // The version byte, then the state.
+        let mut expected = vec![99];
+        expected.extend(calls.to_le_bytes());
+        assert_eq!(contract.view_state().await?[&b"STATE"[..]], expected);
+        assert_eq!(contract.view("calls").await?.json::<u32>()?, calls);
+    }
+    Ok(())
+}

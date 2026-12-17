@@ -35,6 +35,10 @@ impl ContractStateArgs {
             const _: () = {
                 impl ::near_sdk::state::ContractState for #generics #ident #generics {
                     #key
+
+                    // This impl has no `state_write` of its own, so generated wrappers can
+                    // write the state after dropping it: it is then the last write to its key.
+                    const __NEAR_WRITE_STATE_AFTER_DROP: bool = true;
                 }
             };
         }
