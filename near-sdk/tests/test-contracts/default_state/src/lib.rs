@@ -87,4 +87,16 @@ impl DefaultState {
     pub fn peek(&self) -> Option<u64> {
         self.interior.borrow().get(&0).copied()
     }
+
+    /// The argument has the name of the wrapper's own binding for a default-built state.
+    pub fn echo(&self, __near_default_state: u64) -> u64 {
+        __near_default_state
+    }
+
+    /// Returns whether `value` is new. Only the contract can call a `#[private]` method, in a
+    /// transaction, so it is never a view call.
+    #[private]
+    pub fn record(&self, value: u64) -> bool {
+        self.interior.borrow_mut().insert(value, 0).is_none()
+    }
 }
