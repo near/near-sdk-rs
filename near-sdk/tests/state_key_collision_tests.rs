@@ -34,3 +34,51 @@ async fn root_state_is_the_last_write() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+/// A collection that a `&mut self` method returns is dropped by the wrapper. Its pending
+/// write to the state key must not replace the root state either.
+#[tokio::test]
+async fn returned_collection_is_dropped_before_the_root_state_write() -> anyhow::Result<()> {
+    let wasm = common::build_test_contract("state_key_collision").await?;
+    let sandbox = near_workspaces::sandbox_with_version("2.14.0").await?;
+
+    // The plain wrapper, then the `#[handle_result]` one.
+    for method in ["take_map", "try_take_map"] {
+        let contract = sandbox.dev_deploy(&wasm).await?;
+        contract.call("new").args_json((false,)).transact().await?.into_result()?;
+        let returned = contract.call(method).transact().await?.into_result()?;
+        // The returned map serializes as its prefix.
+        assert_eq!(returned.borsh::<Vec<u8>>()?, b"S");
+
+        // The state the method left: a map with the prefix `N`, no write on drop, one call.
+        let mut expected = b"\x01\x00\x00\x00N\x00".to_vec();
+        expected.extend(1u64.to_le_bytes());
+        assert_eq!(contract.view_state().await?[&b"STATE"[..]], expected, "after `{method}`");
+        assert_eq!(contract.view("calls").await?.json::<u64>()?, 1);
+    }
+    Ok(())
+}
+
+/// A `&mut self` method that returns a `Promise` still returns that promise's result, and
+/// the promise still runs after the root state is written. One that returns a reference
+/// into the state still compiles and returns the value.
+#[tokio::test]
+async fn returned_promise_and_reference_still_work() -> anyhow::Result<()> {
+    let wasm = common::build_test_contract("state_key_collision").await?;
+    let sandbox = near_workspaces::sandbox_with_version("2.14.0").await?;
+    let contract = sandbox.dev_deploy(&wasm).await?;
+    contract.call("new").args_json((false,)).transact().await?.into_result()?;
+
+    for (method, calls) in [("call_then_calls", 1), ("try_call_then_calls", 2)] {
+        let result = contract.call(method).max_gas().transact().await?.into_result()?;
+        assert_eq!(result.json::<u64>()?, calls, "`{method}`");
+        assert_eq!(contract.view("calls").await?.json::<u64>()?, calls);
+    }
+
+    for (method, calls) in [("call_ref", 3), ("try_call_ref", 4)] {
+        let result = contract.call(method).transact().await?.into_result()?;
+        assert_eq!(result.json::<u64>()?, calls, "`{method}`");
+        assert_eq!(contract.view("calls").await?.json::<u64>()?, calls);
+    }
+    Ok(())
+}
