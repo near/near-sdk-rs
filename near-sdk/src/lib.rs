@@ -1364,7 +1364,7 @@ compile_error!(
 ///     1. `env::state_read`'s result is unwrapped with [`Option::unwrap_or_default`]
 ///     2. [`PanicOnDefault`] may be used to NOT let [implementation of `Default` for `Contract`](Default) value become the outcome `Contract`'s `state`, when [`env::state_read`] returns [`Option::None`]
 /// 7. calls original `Contract::mutating_method(&mut state, deserialized_input_success.argument)` as defined in `#[near]` annotated [impl block](near#implementation-of-near-macro-and-host-functions-calls-used)
-/// 8. serializes `state`, drops it, which flushes the [`store`] collections in it, and then calls [`env::storage_write`] with the serialized bytes under the state key.
+/// 8. serializes `state`, drops it, and then writes the serialized bytes under the state key.
 ///
 /// ---
 ///

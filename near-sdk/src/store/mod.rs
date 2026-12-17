@@ -55,11 +55,8 @@
 //! let mut contract: Contract = ::near_sdk::env::state_read().unwrap_or_default();
 //! // call of the original `mutating_method` as defined in source code prior to expansion
 //! Contract::mutating_method(&mut contract, argument);
-//! let state = ::near_sdk::borsh::to_vec(&contract).unwrap();
+//! ::near_sdk::env::state_write(&contract);
 //! // Drop on `contract` is called! `IterableMap` is only `flush`-ed here  <====
-//! drop(contract);
-//! // The contract state is written after that.
-//! ::near_sdk::env::storage_write(b"STATE", &state);
 //! // ...
 //! ```
 //!
