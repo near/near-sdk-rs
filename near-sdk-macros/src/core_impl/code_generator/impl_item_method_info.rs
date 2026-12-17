@@ -1,6 +1,6 @@
 use crate::core_impl::info_extractor::{ImplItemMethodInfo, SerializerType};
 use crate::core_impl::{MethodKind, ReturnKind};
-use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
+use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use syn::Receiver;
 
@@ -250,32 +250,23 @@ impl ImplItemMethodInfo {
                 let contract = #struct_type::#ident(#arg_list);
             },
 
-            // A public `&self` method never writes the root state, so a state built by
-            // `Default` is not persisted. It is never dropped either, so the writes its fields
-            // have pending (e.g. `store::Lazy::new`) are not made: they would fail a view call.
-            //
-            // A `#[private]` method is excluded. Only the contract can call it, in a
-            // transaction, so it is never a view call, and dropping its state persists the
-            // writes it made through interior mutability.
-            View(view_method) => match &view_method.receiver {
-                Some(receiver) if receiver.reference.is_some() && !view_method.is_private => {
-                    // Mixed-site hygiene: an argument of the same name is a different binding.
-                    let default_state = Ident::new("__near_default_state", Span::mixed_site());
-                    quote! {
-                        let contract = <#struct_type as ::near_sdk::state::ContractState>::state_read();
-                        let #default_state;
-                        let contract = match &contract {
-                            ::std::option::Option::Some(contract) => contract,
-                            ::std::option::Option::None => {
-                                #default_state = ::std::mem::ManuallyDrop::new(<#struct_type as ::std::default::Default>::default());
-                                &*#default_state
-                            }
+            View(view_method) => {
+                if let Some(receiver) = &view_method.receiver {
+                    // A default-built state is not dropped: the writes it has pending would
+                    // fail a view call.
+                    if receiver.reference.is_some() && !view_method.is_private {
+                        return quote! {
+                            let contract = <#struct_type as ::near_sdk::state::ContractState>::state_read();
+                            let contract = contract.as_ref().unwrap_or_else(|| {
+                                ::std::boxed::Box::leak(::std::boxed::Box::new(<#struct_type as ::std::default::Default>::default()))
+                            });
                         };
                     }
+                    contract_deser(receiver)
+                } else {
+                    quote! {}
                 }
-                Some(receiver) => contract_deser(receiver),
-                None => quote! {},
-            },
+            }
         }
     }
 
