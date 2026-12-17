@@ -87,6 +87,10 @@ impl ImplItemMethodInfo {
         };
         let mut modifiers = vec![];
         let kind = match &attr_signature_info.method_kind {
+            // The private check reads the predecessor account, which view calls can't access.
+            MethodKind::View(view_method) if view_method.is_private => {
+                quote! { ::near_sdk::__private::AbiFunctionKind::Call }
+            }
             MethodKind::View(_) => quote! { ::near_sdk::__private::AbiFunctionKind::View },
             MethodKind::Call(_) => {
                 quote! { ::near_sdk::__private::AbiFunctionKind::Call }
@@ -332,6 +336,19 @@ mod tests {
         local_insta_assert_snapshot!(pretty_print_fn_body_syn_str(actual));
     }
     
+    #[test]
+    fn test_generate_abi_private_no_self() {
+        let impl_type: Type = syn::parse_str("Test").unwrap();
+        let mut method = parse_quote! {
+            #[private]
+            pub fn on_done(#[callback_unwrap] value: u64) -> u64 { }
+        };
+        let method_info = ImplItemMethodInfo::new(&mut method, None, impl_type).unwrap().unwrap();
+        let actual = method_info.abi_struct();
+
+        local_insta_assert_snapshot!(pretty_print_fn_body_syn_str(actual));
+    }
+
     #[test]
     fn test_generate_abi_callback_args() {
         let impl_type: Type = syn::parse_str("Test").unwrap();

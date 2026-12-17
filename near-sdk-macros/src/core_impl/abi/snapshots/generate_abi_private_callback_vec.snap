@@ -5,7 +5,7 @@ expression: pretty_print_fn_body_syn_str(actual)
     ::near_sdk::__private::AbiFunction {
         name: ::std::string::String::from("method"),
         doc: ::std::option::Option::None,
-        kind: ::near_sdk::__private::AbiFunctionKind::View,
+        kind: ::near_sdk::__private::AbiFunctionKind::Call,
         modifiers: ::std::vec![::near_sdk::__private::AbiFunctionModifier::Private],
         params: ::near_sdk::__private::AbiParameters::Json {
             args: ::std::vec![],
