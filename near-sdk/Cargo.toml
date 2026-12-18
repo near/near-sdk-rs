@@ -92,6 +92,7 @@ rand_chacha = { workspace = true }
 near-rng = { workspace = true }
 near-abi = { workspace = true, features = ["__chunked-entries"] }
 object = { workspace = true, features = ["read", "std"] }
+cargo-near-build = { workspace = true }
 near-workspaces = { workspace = true, features = ["unstable"] }
 anyhow = { workspace = true }
 tokio = { workspace = true, features = ["full"] }

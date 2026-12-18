@@ -31,6 +31,7 @@ arbitrary = "1.4"
 base64 = "0.22"
 borsh = "1.0.0"
 bs58 = "0.5"
+cargo-near-build = "0.11.5"
 cfg_eval = "0.1"
 darling = { version = "0.20.3", default-features = false }
 derive_arbitrary = "1.2.3"
