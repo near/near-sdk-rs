@@ -252,11 +252,36 @@ impl ImplItemMethodInfo {
 
             View(view_method) => {
                 if let Some(receiver) = &view_method.receiver {
+                    // A default-built state is not dropped: the writes it has pending would
+                    // fail a view call.
+                    if let Some(contract) = self.public_ref_receiver() {
+                        return quote! {
+                            let #contract = <#struct_type as ::near_sdk::state::ContractState>::state_read().ok_or_else(|| {
+                                ::std::mem::ManuallyDrop::new(<#struct_type as ::std::default::Default>::default())
+                            });
+                            let #contract = match &#contract {
+                                Ok(state) => state,
+                                Err(state) => &**state,
+                            };
+                        };
+                    }
                     contract_deser(receiver)
                 } else {
                     quote! {}
                 }
             }
+        }
+    }
+
+    /// The receiver of a public `&self` method. No argument name can shadow it.
+    fn public_ref_receiver(&self) -> Option<syn::Ident> {
+        match &self.attr_signature_info.method_kind {
+            MethodKind::View(method)
+                if !method.is_private && method.receiver.as_ref()?.reference.is_some() =>
+            {
+                Some(syn::Ident::new("contract", proc_macro2::Span::mixed_site()))
+            }
+            _ => None,
         }
     }
 
@@ -306,8 +331,11 @@ impl ImplItemMethodInfo {
         let method_invocation = |receiver: &Receiver| {
             if receiver.reference.is_some() {
                 let mutability = receiver.mutability;
+                let contract = self.public_ref_receiver();
+                let contract = contract
+                    .unwrap_or_else(|| syn::Ident::new("contract", proc_macro2::Span::call_site()));
                 quote! {
-                    #method_fqdn(&#mutability contract, #arg_list)
+                    #method_fqdn(&#mutability #contract, #arg_list)
                 }
             } else {
                 quote! {
