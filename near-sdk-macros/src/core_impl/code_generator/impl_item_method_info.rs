@@ -1,6 +1,6 @@
 use crate::core_impl::info_extractor::{ImplItemMethodInfo, SerializerType};
 use crate::core_impl::{MethodKind, ReturnKind};
-use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
+use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use syn::Receiver;
 
@@ -274,12 +274,12 @@ impl ImplItemMethodInfo {
     }
 
     /// The receiver of a public `&self` method. No argument name can shadow it.
-    fn public_ref_receiver(&self) -> Option<Ident> {
+    fn public_ref_receiver(&self) -> Option<syn::Ident> {
         match &self.attr_signature_info.method_kind {
             MethodKind::View(method)
                 if !method.is_private && method.receiver.as_ref()?.reference.is_some() =>
             {
-                Some(Ident::new("contract", Span::mixed_site()))
+                Some(syn::Ident::new("contract", proc_macro2::Span::mixed_site()))
             }
             _ => None,
         }
@@ -332,8 +332,8 @@ impl ImplItemMethodInfo {
             if receiver.reference.is_some() {
                 let mutability = receiver.mutability;
                 let contract = self.public_ref_receiver();
-                let contract =
-                    contract.unwrap_or_else(|| Ident::new("contract", Span::call_site()));
+                let contract = contract
+                    .unwrap_or_else(|| syn::Ident::new("contract", proc_macro2::Span::call_site()));
                 quote! {
                     #method_fqdn(&#mutability #contract, #arg_list)
                 }
