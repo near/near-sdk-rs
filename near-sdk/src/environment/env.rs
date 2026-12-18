@@ -3003,6 +3003,9 @@ pub fn storage_has_key(key: &[u8]) -> bool {
 // # Saving and loading of the contract state #
 // ############################################
 /// Load the state of the given object.
+///
+/// Always reads the `STATE` key, which a contract with `contract_state(key = ...)` does not use:
+/// there, call [`ContractState::state_read`](crate::state::ContractState::state_read).
 pub fn state_read<T: borsh::BorshDeserialize>() -> Option<T> {
     storage_read(STATE_KEY).map(|data| {
         T::try_from_slice(&data)
@@ -3011,6 +3014,9 @@ pub fn state_read<T: borsh::BorshDeserialize>() -> Option<T> {
 }
 
 /// Writes the specified state to storage.
+///
+/// Always writes the `STATE` key, which a contract with `contract_state(key = ...)` does not use:
+/// there, call [`ContractState::state_write`](crate::state::ContractState::state_write).
 pub fn state_write<T: borsh::BorshSerialize>(state: &T) {
     let data = match borsh::to_vec(state) {
         Ok(serialized) => serialized,
@@ -3019,6 +3025,11 @@ pub fn state_write<T: borsh::BorshSerialize>(state: &T) {
     storage_write(STATE_KEY, &data);
 }
 /// Returns `true` if the contract state exists and `false` otherwise.
+///
+/// Always checks the `STATE` key, which a contract with `contract_state(key = ...)` does not use.
+#[deprecated(
+    note = "checks only the default `STATE` key; use `ContractState::state_exists` and `ContractState::state_read` on the contract type"
+)]
 pub fn state_exists() -> bool {
     storage_has_key(STATE_KEY)
 }

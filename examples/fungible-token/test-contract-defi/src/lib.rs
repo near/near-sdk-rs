@@ -3,6 +3,7 @@ Some hypothetical DeFi contract that will do smart things with the transferred t
 */
 use near_contract_standards::fungible_token::{Balance, receiver::FungibleTokenReceiver};
 use near_sdk::json_types::U128;
+use near_sdk::state::ContractState;
 use near_sdk::{AccountId, Gas, PanicOnDefault, PromiseOrValue, env, log, near, require};
 
 const BASE_GAS: u64 = 5_000_000_000_000;
@@ -25,7 +26,7 @@ pub struct DeFi {
 impl DeFi {
     #[init]
     pub fn new(fungible_token_account_id: AccountId) -> Self {
-        require!(!env::state_exists(), "Already initialized");
+        require!(!Self::state_exists(), "Already initialized");
         Self { fungible_token_account_id: fungible_token_account_id.into() }
     }
 }

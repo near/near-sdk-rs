@@ -30,6 +30,7 @@ use near_contract_standards::non_fungible_token::metadata::{
 use near_contract_standards::non_fungible_token::{Token, TokenId};
 use near_sdk::collections::LazyOption;
 use near_sdk::json_types::U128;
+use near_sdk::state::ContractState;
 use near_sdk::{
     AccountId, BorshStorageKey, PanicOnDefault, Promise, PromiseOrValue, env, near, require,
 };
@@ -58,7 +59,7 @@ pub struct Contract {
 impl Contract {
     #[init]
     pub fn new(owner_id: AccountId, metadata: NFTContractMetadata) -> Self {
-        require!(!env::state_exists(), "Already initialized");
+        require!(!Self::state_exists(), "Already initialized");
         metadata.assert_valid();
         Self {
             tokens: NonFungibleToken::new(
