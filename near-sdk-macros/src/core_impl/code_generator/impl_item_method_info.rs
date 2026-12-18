@@ -400,10 +400,20 @@ impl ImplItemMethodInfo {
         };
 
         match &self.attr_signature_info.method_kind {
-            // Drops the returned value before the state is written.
+            // A generated state impl drops the returned value before the state is written.
             Call(call_method) if call_method.receiver.is_some() => {
                 let value_return = value_return();
-                quote! { { let result = result; #value_return } }
+                let state = &self.struct_type;
+                let state = quote! { <#state as ::near_sdk::state::ContractState> };
+                quote! {
+                    { #value_return }
+                    if #state::__NEAR_WRITE_STATE_AFTER_DROP {
+                        let _result = result;
+                    } else {
+                        #state::state_write(&contract);
+                        return;
+                    }
+                }
             }
             Call(_) => value_return(),
 
