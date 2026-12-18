@@ -31,6 +31,10 @@ fn expect<T>(val: Option<T>) -> T {
 /// - `min`/`max`:              O(log(N))
 /// - `above`/`below`:          O(log(N))
 /// - `range` of K elements:    O(Klog(N))
+///
+/// [`remove`](Self::remove) may move the node in the last physical slot, so its gas also depends
+/// on the size of that node's key. An empty last slot left by older versions can prevent
+/// reclamation until reuse or [`clear`](Self::clear).
 #[near(inside_nearsdk)]
 pub struct TreeMap<K, V, H = Sha256>
 where
@@ -706,6 +710,38 @@ where
     // - or left-most (min) node of the right subtree (containing larger keys) of node holding `key`
     //
     fn do_remove<Q: ?Sized>(&mut self, key: &Q) -> Option<K>
+    where
+        K: Borrow<Q>,
+        Q: BorshSerialize + Eq + PartialOrd,
+    {
+        let removed = self.remove_node(key)?;
+        // The last node moves into the emptied slot, and the link to it (the root, or its
+        // parent's) follows. The slot is kept if that link is not found.
+        let root = &mut self.root;
+        self.nodes.release_removed(|nodes, from, to| {
+            if *root == Some(from) {
+                *root = Some(to);
+                return true;
+            }
+            let (Some(mut at), Some(moved)) = (*root, nodes.get(from)) else { return false };
+            loop {
+                let Some(node) = nodes.get(at) else { return false };
+                let go_left = moved.key < node.key;
+                match if go_left { node.lft } else { node.rgt } {
+                    Some(next) if next == from => {
+                        let node = expect(nodes.get_mut(at));
+                        *(if go_left { &mut node.lft } else { &mut node.rgt }) = Some(to);
+                        return true;
+                    }
+                    Some(next) => at = next,
+                    None => return false,
+                }
+            }
+        });
+        Some(removed)
+    }
+
+    fn remove_node<Q: ?Sized>(&mut self, key: &Q) -> Option<K>
     where
         K: Borrow<Q>,
         Q: BorshSerialize + Eq + PartialOrd,
@@ -2229,6 +2265,64 @@ mod tests {
     fn range_mut_rejects_keys_whose_ord_disagrees_with_borsh() {
         let mut map = map_with_aliased_keys();
         let _: Vec<(&LossyKey, &mut u8)> = map.range_mut::<_, LossyKey>(..).collect();
+    }
+
+    #[test]
+    fn remove_releases_node_storage() {
+        setup_free();
+        let mut map = TreeMap::new(b"m");
+        let empty = env::storage_usage();
+        let mut left: BTreeMap<u8, u8> = (0..20).map(|key| (key, key)).collect();
+        map.extend(left.clone());
+        for key in (0..20).map(|i| i * 7 % 20) {
+            assert_eq!(map.remove(&key), left.remove(&key));
+            assert!(map.iter().eq(left.iter()));
+        }
+        map.flush();
+        assert_eq!(env::storage_usage(), empty);
+    }
+
+    #[test]
+    fn remove_of_the_last_node_releases_its_slot() {
+        setup_free();
+        let mut map = TreeMap::new(b"m");
+        map.extend([(2u8, 2u8), (1, 1)]);
+        map.flush();
+        let before = env::storage_usage();
+        map.insert(3, 3);
+        map.flush();
+        assert_eq!(map.remove(&3), Some(3));
+        map.flush();
+        assert_eq!(env::storage_usage(), before);
+        assert!(map.keys().eq(&[1, 2]));
+    }
+
+    #[test]
+    fn remove_works_on_a_map_with_older_empty_slots() {
+        setup_free();
+        let mut map = TreeMap::new(b"m");
+        let empty = env::storage_usage();
+        map.extend((0..10u8).map(|key| (key, key)));
+        // What `remove` did before it released node slots. The last slot is now empty.
+        for key in [9, 2, 6] {
+            map.values.remove(&key);
+            map.tree.remove_node(&key);
+        }
+        assert_eq!(map.remove(&0), Some(0));
+        map.extend((10..14u8).map(|key| (key, key)));
+        assert!(map.tree.nodes.get(FreeListIndex(10)).is_none());
+        let keys = [1, 3, 4, 5, 7, 8, 10, 11, 12, 13];
+        assert!(map.keys().eq(&keys));
+        keys.iter().for_each(|key| assert!(map.remove(key).is_some()));
+        map.flush();
+        assert_eq!(env::storage_usage(), empty);
+
+        // Two nodes for one key, as older versions could store: the last node has no link.
+        let mut map = TreeMap::new(b"n");
+        map.extend([(1u8, 1u8), (5, 5), (0, 0)]);
+        map.tree.nodes.get_mut(FreeListIndex(2)).unwrap().key = 1;
+        assert_eq!(map.remove(&5), Some(5));
+        assert!(map.tree.nodes.get(FreeListIndex(2)).is_some());
     }
 
     #[cfg(feature = "abi")]
