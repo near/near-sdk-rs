@@ -4,6 +4,7 @@ use crate::shared::{
 use serde_json::json;
 
 #[tokio::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Linux only, run with --include-ignored")]
 async fn contains() -> anyhow::Result<()> {
     // Vector does not implement contains.
     let collection_types = &[

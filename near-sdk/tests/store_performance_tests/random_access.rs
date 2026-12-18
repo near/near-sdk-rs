@@ -5,6 +5,7 @@ use serde_json::json;
 
 #[allow(clippy::ifs_same_cond)]
 #[tokio::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Linux only, run with --include-ignored")]
 async fn random_access() -> anyhow::Result<()> {
     // LookupMap and LookupSet are not iterable.
     let collection_types = &[

@@ -6,6 +6,7 @@ use serde_json::json;
 // This test demonstrates the difference in gas consumption between iterable and unordered
 // collections, when most of the elements have been deleted.
 #[tokio::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Linux only, run with --include-ignored")]
 async fn iterable_vs_unordered() -> anyhow::Result<()> {
     let element_number = 300;
     let deleted_element_number = 299;

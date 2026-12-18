@@ -2,6 +2,7 @@ use crate::shared::{call_contract_function, perform_asserts, setup};
 use serde_json::json;
 
 #[tokio::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Linux only, run with --include-ignored")]
 async fn test_lazy() -> anyhow::Result<()> {
     let (_node, alice, contract_id) = setup("lazy").await?;
 

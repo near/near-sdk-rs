@@ -4,6 +4,7 @@ use crate::shared::{
 use serde_json::json;
 
 #[tokio::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Linux only, run with --include-ignored")]
 async fn insert_and_remove() -> anyhow::Result<()> {
     let collection_types = &[
         Collection::TreeMap,

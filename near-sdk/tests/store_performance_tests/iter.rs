@@ -4,6 +4,7 @@ use crate::shared::{
 use serde_json::json;
 
 #[tokio::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Linux only, run with --include-ignored")]
 async fn iter() -> anyhow::Result<()> {
     // LookupMap and LookupSet are not iterable.
     let collection_types = &[

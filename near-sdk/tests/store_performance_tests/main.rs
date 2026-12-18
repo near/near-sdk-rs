@@ -1,6 +1,6 @@
 // As wasm VM performance is tested, there is no need to test this on other types of OS.
-// This test runs only on Linux, as it's much slower on OS X due to an interpreted VM.
-#![cfg(target_os = "linux")]
+// The tests run only on Linux, as they used to be much slower on macOS CI. Elsewhere they are
+// ignored: run them with `--include-ignored`.
 
 mod contains;
 mod insert_and_remove;
