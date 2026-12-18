@@ -241,6 +241,8 @@ impl NonFungibleToken {
     }
 
     /// Transfer from current owner to receiver_id, checking that sender is allowed to transfer.
+    /// The owner may not pass an `approval_id` that was issued for the token and is not its own
+    /// current one.
     /// Clear approvals, if approval extension being used.
     /// Return previous owner and approvals.
     pub fn internal_transfer(
@@ -284,6 +286,22 @@ impl NonFungibleToken {
             );
             Some(sender_id)
         } else {
+            if let (Some(app_acc_ids), Some(given)) = (&approved_account_ids, approval_id) {
+                let actual_approval_id = app_acc_ids.get(sender_id);
+                let next_approval_id = self
+                    .next_approval_id_by_id
+                    .as_ref()
+                    .and_then(|by_id| by_id.get(token_id))
+                    .unwrap_or(1);
+                // Every id from 1 to the token's next one was issued
+                require!(
+                    actual_approval_id == Some(&given) || given == 0 || given >= next_approval_id,
+                    format!(
+                        "The actual approval_id {:?} is different from the given approval_id {:?}",
+                        actual_approval_id, approval_id
+                    )
+                );
+            }
             None
         };
 
@@ -621,6 +639,42 @@ mod tests {
             .unwrap()
             .insert(&"0".to_string(), &HashMap::from([(approved.clone(), 1)]));
         (nft, owner, approved, receiver)
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "The actual approval_id None is different from the given approval_id Some(1)"
+    )]
+    fn owner_may_not_pass_a_stale_approval_id() {
+        use crate::non_fungible_token::approval::NonFungibleTokenApproval;
+
+        let [owner, market, receiver] = ["owner.near", "market.near", "receiver.near"]
+            .map(|id| id.parse::<AccountId>().unwrap());
+        let token_id = "0".to_string();
+        let mut context = VMContextBuilder::new();
+        context.attached_deposit(near_sdk::NearToken::from_near(1));
+        testing_env!(context.predecessor_account_id(owner.clone()).build());
+        let mut nft = NonFungibleToken::new(
+            b"o".to_vec(),
+            owner.clone(),
+            None::<Vec<u8>>,
+            None::<Vec<u8>>,
+            Some(b"a".to_vec()),
+        );
+        nft.internal_mint_with_refund(token_id.clone(), owner.clone(), None, None);
+
+        // `market.near` takes the token under approval id 1, which the transfer clears
+        nft.nft_approve(token_id.clone(), market.clone(), None);
+        nft.internal_transfer(&market, &market, &token_id, Some(1), None);
+        // As the owner it may pass an id that was never issued, none, or its own current one
+        nft.internal_transfer(&market, &owner, &token_id, Some(0), None);
+        nft.internal_transfer(&owner, &market, &token_id, None, None);
+        testing_env!(context.predecessor_account_id(market.clone()).build());
+        nft.nft_approve(token_id.clone(), market.clone(), None);
+        nft.internal_transfer(&market, &owner, &token_id, Some(2), None);
+        nft.internal_transfer(&owner, &market, &token_id, None, None);
+
+        nft.internal_transfer(&market, &receiver, &token_id, Some(1), None);
     }
 
     #[test]
