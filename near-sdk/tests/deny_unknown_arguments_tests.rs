@@ -80,5 +80,9 @@ async fn test_contract_is_operational() -> Result<(), Box<dyn std::error::Error>
         .await?
         .into_result()?;
 
+    // A method named like a glob-imported function does not take its place.
+    let error = contract.view("call_imported_check").await.unwrap_err();
+    assert!(format!("{error:?}").contains("the imported check ran"), "{error:?}");
+
     Ok(())
 }

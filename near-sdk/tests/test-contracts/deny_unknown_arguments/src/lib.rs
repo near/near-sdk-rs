@@ -2,6 +2,14 @@
 
 use near_sdk::near;
 
+// Named like a method below: a call must reach this function, not the method's wasm export.
+mod imported {
+    pub fn check() {
+        near_sdk::env::panic_str("the imported check ran");
+    }
+}
+use imported::*;
+
 #[derive(Default)]
 #[near(contract_state)]
 struct Incrementer {
@@ -24,5 +32,12 @@ impl Incrementer {
     #[deny_unknown_arguments]
     pub fn inc_view(&self, by: u32) -> u32 {
         self.value + by
+    }
+
+    pub fn check(&self) {}
+
+    pub fn call_imported_check(&self) -> u32 {
+        check();
+        self.value
     }
 }
