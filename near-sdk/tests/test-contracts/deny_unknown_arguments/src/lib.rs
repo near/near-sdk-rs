@@ -49,6 +49,24 @@ impl Incrementer {
         self.value += by;
     }
 
+    /// Calls `inc_view`, which replies with a number, then `on_reply`.
+    pub fn call_inc_view(&self) -> near_sdk::Promise {
+        let call = |method: &str, args: &[u8]| {
+            near_sdk::Promise::new(near_sdk::env::current_account_id()).function_call(
+                method,
+                args.to_vec(),
+                near_sdk::NearToken::from_near(0),
+                near_sdk::Gas::from_tgas(5),
+            )
+        };
+        call("inc_view", br#"{"by":1}"#).then(call("on_reply", b""))
+    }
+
+    #[private]
+    pub fn on_reply(&self, #[callback_result] reply: Result<(), near_sdk::PromiseError>) -> bool {
+        reply.is_ok()
+    }
+
     #[deny_unknown_arguments]
     pub fn inc_view(&self, by: u32) -> u32 {
         self.value + by

@@ -1017,6 +1017,13 @@ compile_error!(
 /// The optional `max_bytes` parameter (e.g., `#[callback_result(max_bytes = 100)]`) limits the
 /// maximum size of the callback data to prevent excessive memory usage.
 ///
+/// With `Result<(), PromiseError>` (written as `()`, not an alias) and no `max_bytes`, the reply
+/// is not read: every successful reply is `Ok(())`, whatever it contains.
+///
+/// `Err(_)` does not prove that the callee kept nothing. `Err(PromiseError::TooLong(_))` is a call
+/// that succeeded with a reply over `max_bytes`, and `Err(PromiseError::Failed)` is also what a
+/// call gives when it did its own work and a promise it returned failed.
+///
 /// ## `#[callback_vec]` (annotates function arguments)
 ///
 /// Collects results from multiple promises into a `Vec<T>`. This is useful when you have

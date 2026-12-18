@@ -36,6 +36,10 @@ async fn test_contract_is_operational() -> Result<(), Box<dyn std::error::Error>
         .await?
         .into_result()?;
 
+    // An unbounded `Result<(), PromiseError>` callback takes a reply that is not `()`.
+    let reply = user_account.call(contract.id(), "call_inc_view").max_gas().transact().await?;
+    assert!(reply.json::<bool>()?);
+
     // mut method check
     user_account
         .call(contract.id(), "inc")

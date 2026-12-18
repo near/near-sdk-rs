@@ -50,8 +50,13 @@ impl From<PromiseResult> for VmPromiseResult {
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum PromiseError {
     /// Promise result failed.
+    ///
+    /// A call that returned a promise also gives this when that promise failed, and what the
+    /// call did in its own receipt stays done.
     Failed,
     /// Promise succeeded but result length exceeded the limit.
+    ///
+    /// Exceeding the read limit does not undo the successful call or refund its deposit.
     TooLong(
         /// The length (in bytes) of the result occurred
         usize,
