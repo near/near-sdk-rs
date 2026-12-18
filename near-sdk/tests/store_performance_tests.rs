@@ -5,18 +5,19 @@
 #[path = "common/mod.rs"]
 mod common;
 
-use near_account_id::AccountId;
-use near_gas::NearGas;
-use near_workspaces::network::Sandbox;
-use near_workspaces::types::{KeyType, SecretKey};
-use near_workspaces::{Account, Worker};
-use rand::Rng;
+use near_kit::protocol::Action;
+use near_kit::signer::InMemorySigner;
+use near_kit::transaction::{ExecutedOptimistic, FunctionCall};
+use near_kit::{AccountId, Gas, Near, NearToken, SigningNear, account};
+use near_sandbox::{GenesisAccount, Sandbox, SandboxConfig};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::fmt::Display;
-use std::sync::Arc;
 use strum_macros::Display;
 
 const DEFAULT_INDEX_OFFSET: usize = 0;
+
+const CALL_GAS: Gas = Gas::from_tgas(150);
 
 #[derive(Serialize, Deserialize, Display, Copy, Clone, PartialEq, Eq, Hash)]
 #[serde(crate = "near_sdk::serde")]
@@ -31,90 +32,73 @@ pub enum Collection {
     Vector,
 }
 
-pub enum Contract {
-    StoreContract,
-    LazyContract,
-}
+/// Starts a node with Alice in genesis, deploys `tests/test-contracts/<contract_name>` to
+/// `<contract_name>.alice` and initializes it.
+///
+/// The node stops when the returned `Sandbox` is dropped, so keep it until the test ends.
+async fn setup(
+    contract_name: &str,
+) -> anyhow::Result<(Sandbox, SigningNear<ExecutedOptimistic>, AccountId)> {
+    // Alice exists from genesis. She pays for the setup and calls the contract.
+    let alice_account = GenesisAccount::default_with_name(account!("alice"));
 
-fn random_account_id(collection: Collection, seed: &str) -> AccountId {
-    let mut rng = rand::thread_rng();
-    let random_num = rng.gen_range(10000000000000usize..99999999999999);
-    let account_id = format!(
-        "dev-{}-{}-{}-{}",
-        random_num,
-        seed,
-        random_num,
-        collection.to_string().to_lowercase()
-    );
-    let account_id: AccountId =
-        account_id.try_into().expect("could not convert dev account into AccountId");
+    let node = Sandbox::start_sandbox_with_config(SandboxConfig {
+        additional_accounts: vec![alice_account.clone()],
+        ..Default::default()
+    })
+    .await?;
 
-    account_id
-}
-async fn dev_generate(
-    worker: Arc<Worker<Sandbox>>,
-    collection: Collection,
-    seed: String,
-) -> anyhow::Result<(Account, Collection)> {
-    let id = random_account_id(collection, &seed);
-    let sk = SecretKey::from_seed(KeyType::ED25519, &seed);
-    let account = worker.create_tla(id.as_str().parse().unwrap(), sk).await?;
-    Ok((account.into_result()?, collection))
-}
+    let client = Near::custom(&node.rpc_addr, "sandbox").build();
 
-async fn setup_worker(
-    contract: Contract,
-) -> anyhow::Result<(Arc<Worker<Sandbox>>, near_workspaces::AccountId)> {
-    let contract_name = match contract {
-        Contract::StoreContract => "store",
-        Contract::LazyContract => "lazy",
-    };
-    let worker = Arc::new(near_workspaces::sandbox_with_version("2.14.0").await?);
+    let alice = client
+        .with_signer(InMemorySigner::new(
+            alice_account.account_id,
+            alice_account.private_key.parse()?,
+        ))
+        .wait_until::<ExecutedOptimistic>();
+
+    // Create the contract account, fund it, deploy the contract and initialize it
     let wasm = common::build_test_contract(contract_name).await?;
-    let contract = worker.dev_deploy(&wasm).await?;
-    let res = contract.call("new").max_gas().transact().await?;
-    assert!(res.is_success());
-    Ok((worker, contract.id().clone()))
+    let contract_id = alice.account_id().sub_account(contract_name)?;
+
+    alice
+        .transaction(&contract_id)
+        .add_action(Action::create_account())
+        .add_action(Action::transfer(NearToken::from_near(20)))
+        .add_action(Action::deploy_contract(wasm))
+        .add_action(FunctionCall::new("new").gas(CALL_GAS))
+        .await?
+        .result()?;
+
+    Ok((node, alice, contract_id))
+}
+
+/// Calls `method` on the contract as Alice and returns the gas the whole transaction burnt.
+async fn call_contract_function(
+    alice: &SigningNear<ExecutedOptimistic>,
+    contract_id: &AccountId,
+    method: &str,
+    args: serde_json::Value,
+) -> anyhow::Result<Gas> {
+    let tx_details = alice
+        .transaction(contract_id)
+        .add_action(FunctionCall::new(method).args(args).gas(CALL_GAS))
+        .await?
+        .checked()?;
+
+    Ok(tx_details.total_gas_used())
 }
 
 #[track_caller]
-fn perform_asserts(total_gas: u64, col: impl Display, override_min_gas: Option<u64>) {
+fn perform_asserts(total_gas: Gas, col: impl Display, override_min_gas: Option<u64>) {
     // Constraints a bit relaxed to account for binary differences due to on-demand compilation.
+    assert!(total_gas < Gas::from_tgas(115), "performance regression {}: {}", col, total_gas);
     assert!(
-        total_gas < NearGas::from_tgas(115).as_gas(),
-        "performance regression {}: {}",
-        col,
-        NearGas::from_gas(total_gas)
-    );
-    assert!(
-        total_gas > NearGas::from_tgas(override_min_gas.unwrap_or(90)).as_gas(),
+        total_gas > Gas::from_tgas(override_min_gas.unwrap_or(90)),
         "not enough gas consumed {}: {}, adjust the number of iterations to spot regressions",
         col,
-        NearGas::from_gas(total_gas)
+        total_gas
     );
-}
-
-#[allow(unused)]
-async fn setup_several(num: usize) -> anyhow::Result<(Vec<Account>, near_workspaces::AccountId)> {
-    let (worker, contract_id) = setup_worker(Contract::StoreContract).await?;
-    let mut accounts = Vec::new();
-
-    for acc_seed in 0..num {
-        let (account, _) =
-            dev_generate(worker.clone(), Collection::IterableSet, acc_seed.to_string()).await?;
-        accounts.push(account);
-    }
-
-    Ok((accounts, contract_id))
-}
-
-async fn setup(contract: Contract) -> anyhow::Result<(Account, near_workspaces::AccountId)> {
-    let (worker, contract_id) = setup_worker(contract).await?;
-
-    let (account, _) =
-        dev_generate(worker.clone(), Collection::IterableSet, "seed".to_string()).await?;
-
-    Ok((account, contract_id))
 }
 
 #[tokio::test]
@@ -130,7 +114,7 @@ async fn insert_and_remove() -> anyhow::Result<()> {
         Collection::Vector,
     ];
 
-    let (account, contract_id) = setup(Contract::StoreContract).await?;
+    let (_node, alice, contract_id) = setup("store").await?;
     // insert test, max_iterations here is the number of elements to insert. It's used to measure
     // relative performance.
     for (col, max_iterations) in collection_types.map(|col| match col {
@@ -143,15 +127,17 @@ async fn insert_and_remove() -> anyhow::Result<()> {
         Collection::LookupSet => (col, 1020),
         Collection::Vector => (col, 1080),
     }) {
-        let total_gas = account
-            .call(&contract_id, "insert")
-            .args_json((col, DEFAULT_INDEX_OFFSET, max_iterations))
-            .max_gas()
-            .transact()
-            .await?
-            .unwrap()
-            .total_gas_burnt
-            .as_gas();
+        let total_gas = call_contract_function(
+            &alice,
+            &contract_id,
+            "insert",
+            json!({
+                "col": col,
+                "index_offset": DEFAULT_INDEX_OFFSET,
+                "iterations": max_iterations,
+            }),
+        )
+        .await?;
 
         perform_asserts(total_gas, col, None);
     }
@@ -168,15 +154,16 @@ async fn insert_and_remove() -> anyhow::Result<()> {
         Collection::LookupSet => (col, 1150),
         Collection::Vector => (col, 560),
     }) {
-        let total_gas = account
-            .call(&contract_id, "remove")
-            .args_json((col, max_iterations))
-            .max_gas()
-            .transact()
-            .await?
-            .unwrap()
-            .total_gas_burnt
-            .as_gas();
+        let total_gas = call_contract_function(
+            &alice,
+            &contract_id,
+            "remove",
+            json!({
+                "col": col,
+                "iterations": max_iterations,
+            }),
+        )
+        .await?;
 
         perform_asserts(total_gas, col, None);
     }
@@ -197,17 +184,21 @@ async fn iter() -> anyhow::Result<()> {
     ];
 
     let element_number = 100;
-    let (account, contract_id) = setup(Contract::StoreContract).await?;
+    let (_node, alice, contract_id) = setup("store").await?;
 
     // pre-populate
     for col in collection_types {
-        account
-            .call(&contract_id, "insert")
-            .args_json((col, DEFAULT_INDEX_OFFSET, element_number))
-            .max_gas()
-            .transact()
-            .await?
-            .unwrap();
+        call_contract_function(
+            &alice,
+            &contract_id,
+            "insert",
+            json!({
+                "col": col,
+                "index_offset": DEFAULT_INDEX_OFFSET,
+                "iterations": element_number,
+            }),
+        )
+        .await?;
     }
 
     // iter, repeat here is the number that reflects how many times the iterator is consumed fully.
@@ -221,15 +212,17 @@ async fn iter() -> anyhow::Result<()> {
         Collection::Vector => (col, 22),
         _ => (col, 0),
     }) {
-        let total_gas = account
-            .call(&contract_id.clone(), "iter")
-            .args_json((col, repeat, element_number))
-            .max_gas()
-            .transact()
-            .await?
-            .unwrap()
-            .total_gas_burnt
-            .as_gas();
+        let total_gas = call_contract_function(
+            &alice,
+            &contract_id,
+            "iter",
+            json!({
+                "col": col,
+                "repeat": repeat,
+                "iterations": element_number,
+            }),
+        )
+        .await?;
 
         perform_asserts(total_gas, col, None);
     }
@@ -250,17 +243,21 @@ async fn random_access() -> anyhow::Result<()> {
         Collection::Vector,
     ];
     let element_number = 100;
-    let (account, contract_id) = setup(Contract::StoreContract).await?;
+    let (_node, alice, contract_id) = setup("store").await?;
 
     // pre-populate
     for col in collection_types {
-        account
-            .call(&contract_id, "insert")
-            .args_json((col, DEFAULT_INDEX_OFFSET, element_number))
-            .max_gas()
-            .transact()
-            .await?
-            .unwrap();
+        call_contract_function(
+            &alice,
+            &contract_id,
+            "insert",
+            json!({
+                "col": col,
+                "index_offset": DEFAULT_INDEX_OFFSET,
+                "iterations": element_number,
+            }),
+        )
+        .await?;
     }
 
     let unordered_map = if rustversion::cfg!(since(1.82)) {
@@ -283,15 +280,17 @@ async fn random_access() -> anyhow::Result<()> {
         Collection::Vector => (col, 1700),
         _ => (col, 0),
     }) {
-        let total_gas = account
-            .call(&contract_id.clone(), "nth")
-            .args_json((col, repeat, element_number))
-            .max_gas()
-            .transact()
-            .await?
-            .unwrap()
-            .total_gas_burnt
-            .as_gas();
+        let total_gas = call_contract_function(
+            &alice,
+            &contract_id,
+            "nth",
+            json!({
+                "col": col,
+                "repeat": repeat,
+                "iterations": element_number,
+            }),
+        )
+        .await?;
 
         perform_asserts(total_gas, col, None);
     }
@@ -313,21 +312,25 @@ async fn contains() -> anyhow::Result<()> {
     ];
     // Each collection gets the same number of elements.
     let element_number = 100;
-    let (account, contract_id) = setup(Contract::StoreContract).await?;
+    let (_node, alice, contract_id) = setup("store").await?;
 
     // prepopulate
     for col in collection_types {
-        account
-            .call(&contract_id, "insert")
-            .args_json((col, DEFAULT_INDEX_OFFSET, element_number))
-            .max_gas()
-            .transact()
-            .await?
-            .unwrap();
+        call_contract_function(
+            &alice,
+            &contract_id,
+            "insert",
+            json!({
+                "col": col,
+                "index_offset": DEFAULT_INDEX_OFFSET,
+                "iterations": element_number,
+            }),
+        )
+        .await?;
     }
 
-    // contains test, repeat here is the number of times we check all the elements in each collection.
-    // It's used to measure relative performance.
+    // contains test, repeat here is the number of times we check all the elements in each
+    // collection. It's used to measure relative performance.
     for (col, repeat) in collection_types.map(|col| match col {
         Collection::TreeMap => (col, 13),
         Collection::IterableSet => (col, 12),
@@ -338,15 +341,17 @@ async fn contains() -> anyhow::Result<()> {
         Collection::LookupSet => (col, 15),
         _ => (col, 0),
     }) {
-        let total_gas = account
-            .call(&contract_id.clone(), "contains")
-            .args_json((col, repeat, element_number))
-            .max_gas()
-            .transact()
-            .await?
-            .unwrap()
-            .total_gas_burnt
-            .as_gas();
+        let total_gas = call_contract_function(
+            &alice,
+            &contract_id,
+            "contains",
+            json!({
+                "col": col,
+                "repeat": repeat,
+                "iterations": element_number,
+            }),
+        )
+        .await?;
 
         // 2.12 RC: the more gas-efficient nearcore VM drops `contains` for
         // several collections (TreeMap, IterableSet, ...) to ~85 Tgas, below
@@ -358,13 +363,13 @@ async fn contains() -> anyhow::Result<()> {
     Ok(())
 }
 
-// This test demonstrates the difference in gas consumption between iterable and unordered collections,
-// when most of the elements have been deleted.
+// This test demonstrates the difference in gas consumption between iterable and unordered
+// collections, when most of the elements have been deleted.
 #[tokio::test]
 async fn iterable_vs_unordered() -> anyhow::Result<()> {
     let element_number = 300;
     let deleted_element_number = 299;
-    let (account, contract_id) = setup(Contract::StoreContract).await?;
+    let (_node, alice, contract_id) = setup("store").await?;
 
     // We only care about Unordered* and Iterable* collections.
     let collection_types = &[
@@ -376,28 +381,35 @@ async fn iterable_vs_unordered() -> anyhow::Result<()> {
 
     // insert `element_number` elements.
     for col in collection_types {
-        account
-            .call(&contract_id, "insert")
-            .args_json((col, DEFAULT_INDEX_OFFSET, element_number))
-            .max_gas()
-            .transact()
-            .await?
-            .unwrap();
+        call_contract_function(
+            &alice,
+            &contract_id,
+            "insert",
+            json!({
+                "col": col,
+                "index_offset": DEFAULT_INDEX_OFFSET,
+                "iterations": element_number,
+            }),
+        )
+        .await?;
     }
 
     // remove `deleted_element_number` elements. This leaves only one element in each collection.
     for (col, max_iterations) in &collection_types.map(|col| (col, deleted_element_number)) {
-        account
-            .call(&contract_id, "remove")
-            .args_json((col, max_iterations))
-            .max_gas()
-            .transact()
-            .await?
-            .unwrap();
+        call_contract_function(
+            &alice,
+            &contract_id,
+            "remove",
+            json!({
+                "col": col,
+                "iterations": max_iterations,
+            }),
+        )
+        .await?;
     }
 
-    // iter, repeat here is the number of times we iterate through the whole collection. It's used to
-    // measure relative performance.
+    // iter, repeat here is the number of times we iterate through the whole collection. It's used
+    // to measure relative performance.
     for (col, repeat) in collection_types.map(|col| match col {
         Collection::IterableSet => (col, 260000),
         Collection::IterableMap => (col, 135000),
@@ -405,15 +417,17 @@ async fn iterable_vs_unordered() -> anyhow::Result<()> {
         Collection::UnorderedMap => (col, 270),
         _ => (col, 0),
     }) {
-        let total_gas = account
-            .call(&contract_id.clone(), "iter")
-            .args_json((col, repeat, element_number - deleted_element_number))
-            .max_gas()
-            .transact()
-            .await?
-            .unwrap()
-            .total_gas_burnt
-            .as_gas();
+        let total_gas = call_contract_function(
+            &alice,
+            &contract_id,
+            "iter",
+            json!({
+                "col": col,
+                "repeat": repeat,
+                "iterations": element_number - deleted_element_number,
+            }),
+        )
+        .await?;
 
         perform_asserts(total_gas, col, None);
     }
@@ -427,15 +441,17 @@ async fn iterable_vs_unordered() -> anyhow::Result<()> {
         Collection::UnorderedMap => (col, 260),
         _ => (col, 0),
     }) {
-        let total_gas = account
-            .call(&contract_id.clone(), "nth")
-            .args_json((col, repeat, element_number - deleted_element_number))
-            .max_gas()
-            .transact()
-            .await?
-            .unwrap()
-            .total_gas_burnt
-            .as_gas();
+        let total_gas = call_contract_function(
+            &alice,
+            &contract_id,
+            "nth",
+            json!({
+                "col": col,
+                "repeat": repeat,
+                "iterations": element_number - deleted_element_number,
+            }),
+        )
+        .await?;
 
         perform_asserts(total_gas, col, None);
     }
@@ -445,69 +461,49 @@ async fn iterable_vs_unordered() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn test_lazy() -> anyhow::Result<()> {
-    let (account, contract_id) = setup(Contract::LazyContract).await?;
+    let (_node, alice, contract_id) = setup("lazy").await?;
 
-    let res = account
-        .call(&contract_id, "insert_delete")
-        .args_json((700,))
-        .max_gas()
-        .transact()
-        .await?
-        .unwrap();
+    let total_gas =
+        call_contract_function(&alice, &contract_id, "insert_delete", json!({ "iterations": 700 }))
+            .await?;
 
-    perform_asserts(res.total_gas_burnt.as_gas(), "lazy:insert_delete", None);
+    perform_asserts(total_gas, "lazy:insert_delete", None);
 
-    let res = account
-        .call(&contract_id, "insert_delete_flush_once")
-        .args_json((1700,))
-        .max_gas()
-        .transact()
-        .await?
-        .unwrap();
+    let total_gas = call_contract_function(
+        &alice,
+        &contract_id,
+        "insert_delete_flush_once",
+        json!({ "iterations": 1700 }),
+    )
+    .await?;
 
-    perform_asserts(res.total_gas_burnt.as_gas(), "lazy:insert_delete_flush_once", None);
+    perform_asserts(total_gas, "lazy:insert_delete_flush_once", None);
 
-    let res = account
-        .call(&contract_id, "flush")
-        .args_json((3000000,))
-        .max_gas()
-        .transact()
-        .await?
-        .unwrap();
+    let total_gas =
+        call_contract_function(&alice, &contract_id, "flush", json!({ "iterations": 3000000 }))
+            .await?;
 
     // Override min gas to avoid constant tuning, it's pretty clear this is performant. Somehow
     // this is pretty flaky.
-    perform_asserts(res.total_gas_burnt.as_gas(), "lazy:flush", Some(30));
+    perform_asserts(total_gas, "lazy:flush", Some(30));
 
-    let res = account
-        .call(&contract_id, "get")
-        .args_json((3250000,))
-        .max_gas()
-        .transact()
-        .await?
-        .unwrap();
+    let total_gas =
+        call_contract_function(&alice, &contract_id, "get", json!({ "iterations": 3250000 }))
+            .await?;
 
     // Override min gas to avoid constant tuning, it's pretty clear this is performant.
-    perform_asserts(res.total_gas_burnt.as_gas(), "lazy:get", Some(70));
+    perform_asserts(total_gas, "lazy:get", Some(70));
 
-    let res = account
-        .call(&contract_id, "insert_flush")
-        .args_json((1200,))
-        .max_gas()
-        .transact()
-        .await?
-        .unwrap();
+    let total_gas =
+        call_contract_function(&alice, &contract_id, "insert_flush", json!({ "iterations": 1200 }))
+            .await?;
 
-    perform_asserts(res.total_gas_burnt.as_gas(), "lazy:insert_flush", None);
+    perform_asserts(total_gas, "lazy:insert_flush", None);
 
-    let res = account
-        .call(&contract_id, "insert_take")
-        .args_json((700,))
-        .max_gas()
-        .transact()
-        .await?
-        .unwrap();
+    let total_gas =
+        call_contract_function(&alice, &contract_id, "insert_take", json!({ "iterations": 700 }))
+            .await?;
 
-    perform_asserts(res.total_gas_burnt.as_gas(), "lazy:insert_take", None);
+    perform_asserts(total_gas, "lazy:insert_take", None);
     Ok(())
 }
