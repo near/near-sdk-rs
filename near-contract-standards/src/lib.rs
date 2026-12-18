@@ -14,7 +14,7 @@ pub mod storage_management;
 /// blob, allowing it to be stored for a period of time before deployed.
 #[deprecated(
     since = "4.1.0",
-    note = "This was removed because there is no standard (NEP) for upgradable contracts."
+    note = "This was removed because there is no standard (NEP) for upgradable contracts. `Upgrade::set_owner` and `Upgrade::stage_code` do not require one yoctoNEAR: make the methods that wrap them `#[payable]` and call `assert_one_yocto()` there."
 )]
 pub mod upgrade;
 
