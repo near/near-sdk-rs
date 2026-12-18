@@ -122,6 +122,10 @@
 //! }
 //! ```
 //!
+//! A nested [`LazyOption`](crate::store::LazyOption) created by `or_insert_nested` starts empty,
+//! also where a plain `remove` left a value under its prefix. Drop or flush the removed value
+//! before creating one for the same key again, or use `remove_nested`.
+//!
 //! [`LookupMap`] and [`LookupSet`] have no
 //! `clear`, so they do not implement [`NestedSdkStore`] or [`ClearableStore`] and cannot be
 //! nested directly. Wrap them in a struct if you need one inside a map value, and remember

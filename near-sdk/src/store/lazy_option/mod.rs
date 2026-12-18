@@ -53,6 +53,9 @@ where
     ///
     /// This prefix can be anything that implements [`IntoStorageKey`]. The prefix is used when
     /// storing and looking up values in storage to ensure no collisions with other collections.
+    ///
+    /// `None` keeps a value already stored under `prefix`; call [`set(None)`](Self::set) to
+    /// remove it.
     pub fn new<S>(prefix: S, value: Option<T>) -> Self
     where
         S: IntoStorageKey,
@@ -127,6 +130,33 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_option_starts_empty_under_a_reused_prefix() {
+        use crate::store::{LookupMap, key::PrefixedSha256};
+        type Map = LookupMap<u8, LazyOption<u8>, PrefixedSha256>;
+        fn reload(map: Map) -> Map {
+            let state = borsh::to_vec(&map).unwrap();
+            drop(map);
+            borsh::from_slice(&state).unwrap()
+        }
+
+        let mut map = Map::with_hasher(b"m");
+        map.entry(1).or_insert_nested().set(Some(7));
+        let mut map = reload(map);
+        // A plain `remove` leaves the value of the nested option in storage.
+        drop(map.remove(&1));
+        assert_eq!(map.entry(1).or_insert_nested().get(), &None);
+        let mut map = reload(map);
+        assert_eq!(map.get(&1).unwrap().get(), &None);
+
+        // The removed option is dropped after the new one is created.
+        map.entry(2).or_insert_nested().set(Some(7));
+        let old = map.remove(&2).unwrap();
+        map.entry(2).or_insert_nested();
+        drop(old);
+        assert_eq!(reload(map).get(&2).unwrap().get(), &None);
+    }
 
     #[test]
     pub fn test_lazy_option() {

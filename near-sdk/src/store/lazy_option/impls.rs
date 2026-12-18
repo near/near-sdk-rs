@@ -54,7 +54,10 @@ where
     T: BorshSerialize,
 {
     fn new_nested(prefix: Vec<u8>) -> Self {
-        Self::new(prefix, None)
+        let mut option = Self::new(prefix, None);
+        // `new` keeps a value left under the prefix.
+        option.set(None);
+        option
     }
 }
 
