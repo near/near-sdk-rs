@@ -122,7 +122,7 @@
 //! }
 //! ```
 //!
-//! A nested [`LazyOption`](crate::store::LazyOption) created by `or_insert_nested` starts empty,
+//! A nested `LazyOption` created by `or_insert_nested` starts empty,
 //! also where a plain `remove` left a value under its prefix. Drop or flush the removed value
 //! before creating one for the same key again, or use `remove_nested`.
 //!
