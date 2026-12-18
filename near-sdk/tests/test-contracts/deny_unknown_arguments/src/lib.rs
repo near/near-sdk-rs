@@ -16,6 +16,26 @@ struct Incrementer {
     value: u32,
 }
 
+// The trait path names `Self` and, like the export's own struct, `Input`.
+trait Input<T> {
+    fn reset(value: u32) -> Self;
+}
+
+#[near]
+impl Input<Self> for Incrementer {
+    #[init(ignore_state)]
+    fn reset(value: u32) -> Self {
+        Self { value }
+    }
+}
+
+impl Incrementer {
+    #[allow(dead_code)]
+    fn reset(_value: u32) -> Self {
+        Self { value: 0 }
+    }
+}
+
 #[near]
 impl Incrementer {
     #[init]

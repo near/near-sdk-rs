@@ -1,5 +1,5 @@
 use crate::core_impl::info_extractor::{ImplItemMethodInfo, SerializerType};
-use crate::core_impl::{MethodKind, ReturnKind};
+use crate::core_impl::{MethodKind, ReturnKind, utils};
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use syn::Receiver;
@@ -102,7 +102,7 @@ impl ImplItemMethodInfo {
     }
 
     fn arg_struct_tokens(&self) -> TokenStream2 {
-        if self.attr_signature_info.has_input_args() {
+        if self.attr_signature_info.has_input_args() && self.impl_trait.is_none() {
             self.attr_signature_info.input_struct_deser()
         } else {
             quote! {}
@@ -136,6 +136,20 @@ impl ImplItemMethodInfo {
                     };
                 },
             };
+            if self.impl_trait.is_some() {
+                // A block keeps the `Input` struct from shadowing names in the trait path.
+                let arg_struct = self.attr_signature_info.input_struct_deser();
+                let mutability = self.attr_signature_info.input_args().map(|arg| &arg.mutability);
+                let ident: Vec<_> =
+                    self.attr_signature_info.input_args().map(|arg| &arg.ident).collect();
+                return quote! {
+                    let (#(#mutability #ident,)*) = {
+                        #arg_struct
+                        let input: Input = #serializer_invocation ;
+                        (#(input.#ident,)*)
+                    };
+                };
+            }
             quote! {
                 let #decomposition : Input = #serializer_invocation ;
             }
@@ -220,7 +234,7 @@ impl ImplItemMethodInfo {
         use MethodKind::*;
 
         let struct_type = &self.struct_type;
-        let ident = &self.attr_signature_info.ident;
+        let method_fqdn = self.method_fqdn();
         let arg_list = self.attr_signature_info.arg_list();
 
         let contract_deser = |receiver: &Receiver| {
@@ -243,7 +257,7 @@ impl ImplItemMethodInfo {
             }
 
             Init(_) => quote! {
-                let contract = #struct_type::#ident(#arg_list);
+                let contract = #method_fqdn(#arg_list);
             },
 
             View(view_method) => {
@@ -307,14 +321,18 @@ impl ImplItemMethodInfo {
         }
     }
 
-    fn method_invocation_tokens(&self) -> TokenStream2 {
-        use MethodKind::*;
-
+    fn method_fqdn(&self) -> TokenStream2 {
         let ident = &self.attr_signature_info.ident;
-        let arg_list = self.attr_signature_info.arg_list();
         let struct_type = &self.struct_type;
 
-        let method_fqdn = if let Some(impl_trait) = &self.impl_trait {
+        if let Some(impl_trait) = &self.impl_trait {
+            // The wrapper is a free function, where `Self` in the trait path names nothing.
+            let impl_trait =
+                utils::sanitize_self(&syn::parse_quote!(#impl_trait), &quote!(#struct_type))
+                    .map_or_else(syn::Error::into_compile_error, |trait_ty| {
+                        let ty = trait_ty.ty;
+                        quote!(#ty)
+                    });
             quote! {
                 <#struct_type as #impl_trait>::#ident
             }
@@ -322,7 +340,14 @@ impl ImplItemMethodInfo {
             quote! {
                 #struct_type::#ident
             }
-        };
+        }
+    }
+
+    fn method_invocation_tokens(&self) -> TokenStream2 {
+        use MethodKind::*;
+
+        let arg_list = self.attr_signature_info.arg_list();
+        let method_fqdn = self.method_fqdn();
 
         let method_invocation = |receiver: &Receiver| {
             if receiver.reference.is_some() {
@@ -489,5 +514,28 @@ impl ImplItemMethodInfo {
                     #value
                 }
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::core_impl::info_extractor::ImplItemMethodInfo;
+
+    #[test]
+    fn trait_init_is_called_through_the_trait() {
+        let mut method = syn::parse_quote! {
+            #[init]
+            fn new(k: u64) -> Self { todo!() }
+        };
+        let impl_trait = syn::parse_quote!(Build<Self>);
+        let info = ImplItemMethodInfo::new(&mut method, Some(impl_trait), syn::parse_quote!(Hello));
+        let wrapper: syn::ItemFn = syn::parse2(info.unwrap().unwrap().method_wrapper()).unwrap();
+        let stmts = &wrapper.block.stmts;
+        assert!(stmts.iter().all(|stmt| !matches!(stmt, syn::Stmt::Item(_))));
+        let wrapper = quote::quote!(#wrapper).to_string();
+        assert!(
+            wrapper.contains("let contract = < Hello as Build < Hello > > :: new (k"),
+            "{wrapper}"
+        );
     }
 }
