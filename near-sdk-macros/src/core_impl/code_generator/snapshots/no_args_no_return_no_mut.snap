@@ -6,13 +6,13 @@ expression: pretty_print_syn_str(&actual).unwrap()
 #[unsafe(no_mangle)]
 pub extern "C" fn method() {
     ::near_sdk::env::setup_panic_hook();
-    let contract = <Hello as ::near_sdk::state::ContractState>::state_read();
-    let contract = contract
-        .as_ref()
-        .unwrap_or_else(|| {
-            ::std::boxed::Box::leak(
-                ::std::boxed::Box::new(<Hello as ::std::default::Default>::default()),
-            )
+    let contract = <Hello as ::near_sdk::state::ContractState>::state_read()
+        .ok_or_else(|| {
+            ::std::mem::ManuallyDrop::new(<Hello as ::std::default::Default>::default())
         });
+    let contract = match &contract {
+        Ok(state) => state,
+        Err(state) => &**state,
+    };
     Hello::method(&contract);
 }

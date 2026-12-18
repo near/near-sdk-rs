@@ -1,6 +1,6 @@
 use crate::core_impl::info_extractor::{ImplItemMethodInfo, SerializerType};
 use crate::core_impl::{MethodKind, ReturnKind};
-use proc_macro2::TokenStream as TokenStream2;
+use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use quote::quote;
 use syn::Receiver;
 
@@ -254,12 +254,15 @@ impl ImplItemMethodInfo {
                 if let Some(receiver) = &view_method.receiver {
                     // A default-built state is not dropped: the writes it has pending would
                     // fail a view call.
-                    if receiver.reference.is_some() && !view_method.is_private {
+                    if let Some(contract) = self.public_ref_receiver() {
                         return quote! {
-                            let contract = <#struct_type as ::near_sdk::state::ContractState>::state_read();
-                            let contract = contract.as_ref().unwrap_or_else(|| {
-                                ::std::boxed::Box::leak(::std::boxed::Box::new(<#struct_type as ::std::default::Default>::default()))
+                            let #contract = <#struct_type as ::near_sdk::state::ContractState>::state_read().ok_or_else(|| {
+                                ::std::mem::ManuallyDrop::new(<#struct_type as ::std::default::Default>::default())
                             });
+                            let #contract = match &#contract {
+                                Ok(state) => state,
+                                Err(state) => &**state,
+                            };
                         };
                     }
                     contract_deser(receiver)
@@ -267,6 +270,18 @@ impl ImplItemMethodInfo {
                     quote! {}
                 }
             }
+        }
+    }
+
+    /// The receiver of a public `&self` method. No argument name can shadow it.
+    fn public_ref_receiver(&self) -> Option<Ident> {
+        match &self.attr_signature_info.method_kind {
+            MethodKind::View(method)
+                if !method.is_private && method.receiver.as_ref()?.reference.is_some() =>
+            {
+                Some(Ident::new("contract", Span::mixed_site()))
+            }
+            _ => None,
         }
     }
 
@@ -316,8 +331,11 @@ impl ImplItemMethodInfo {
         let method_invocation = |receiver: &Receiver| {
             if receiver.reference.is_some() {
                 let mutability = receiver.mutability;
+                let contract = self.public_ref_receiver();
+                let contract =
+                    contract.unwrap_or_else(|| Ident::new("contract", Span::call_site()));
                 quote! {
-                    #method_fqdn(&#mutability contract, #arg_list)
+                    #method_fqdn(&#mutability #contract, #arg_list)
                 }
             } else {
                 quote! {

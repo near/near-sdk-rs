@@ -20,6 +20,10 @@ impl DefaultState {
         *self.lazy
     }
 
+    pub fn echo(&self, contract: u64) -> u64 {
+        contract
+    }
+
     /// Returns whether `value` is new.
     #[private]
     pub fn record(&self, value: u64) -> bool {

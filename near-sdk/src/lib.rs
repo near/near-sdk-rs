@@ -1338,7 +1338,8 @@ compile_error!(
 ///
 /// 1. calls [`env::setup_panic_hook`] host function
 /// 2. calls [`env::state_read`] host function to load `Contract` into a `state` variable
-///     1. `env::state_read`'s result is unwrapped with [`Option::unwrap_or_default`]
+///     1. if `env::state_read` returns [`Option::None`], the [`Default`] value of `Contract` is used. For a non-`#[private]` `&self` method that value is
+///        neither written nor dropped, so writes it holds pending are lost: initialize the contract first
 ///     2. [`PanicOnDefault`] may be used to NOT let [implementation of `Default` for `Contract`](Default) value become the outcome `Contract`'s `state`, when [`env::state_read`] returns [`Option::None`]
 /// 3. calls original `Contract::view_method(&state)` as defined in `#[near]` annotated [impl block](near#implementation-of-near-macro-and-host-functions-calls-used) and saves
 ///    the returned value into a `result` variable

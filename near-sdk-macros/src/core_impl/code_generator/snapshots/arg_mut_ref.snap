@@ -24,13 +24,13 @@ pub extern "C" fn method() {
         }
         None => ::near_sdk::env::panic_str("Expected input since method has arguments."),
     };
-    let contract = <Hello as ::near_sdk::state::ContractState>::state_read();
-    let contract = contract
-        .as_ref()
-        .unwrap_or_else(|| {
-            ::std::boxed::Box::leak(
-                ::std::boxed::Box::new(<Hello as ::std::default::Default>::default()),
-            )
+    let contract = <Hello as ::near_sdk::state::ContractState>::state_read()
+        .ok_or_else(|| {
+            ::std::mem::ManuallyDrop::new(<Hello as ::std::default::Default>::default())
         });
+    let contract = match &contract {
+        Ok(state) => state,
+        Err(state) => &**state,
+    };
     Hello::method(&contract, &mut k);
 }
