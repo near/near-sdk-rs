@@ -14,6 +14,7 @@ fn compilation_tests() {
     t.pass("compilation_tests/init_function.rs");
     t.pass("compilation_tests/init_ignore_state.rs");
     t.pass("compilation_tests/no_default.rs");
+    t.pass("compilation_tests/contract_state_no_borsh.rs");
     // TODO: unignore upon resolution of https://github.com/near/near-sdk-rs/issues/1211
     // t.pass("compilation_tests/lifetime_method_result.rs");
     t.pass("compilation_tests/lifetime_method.rs");

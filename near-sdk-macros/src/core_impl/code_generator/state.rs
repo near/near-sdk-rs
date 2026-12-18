@@ -35,6 +35,7 @@ impl ContractStateArgs {
             const _: () = {
                 impl ::near_sdk::state::ContractState for #generics #ident #generics {
                     #key
+                    const __NEAR_WRITE_STATE_AFTER_DROP: bool = true;
                 }
             };
         }

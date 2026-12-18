@@ -14,16 +14,26 @@ pub extern "C" fn method() {
     let result = Hello::method(&mut contract);
     match result {
         ::std::result::Result::Ok(result) => {
-            let result = match near_sdk::serde_json::to_vec(&result) {
-                Ok(v) => v,
-                Err(_) => {
-                    ::near_sdk::env::panic_str(
-                        "Failed to serialize the return value using JSON.",
-                    )
-                }
-            };
-            ::near_sdk::env::value_return(&result);
-            <Hello as ::near_sdk::state::ContractState>::state_write(&contract);
+            {
+                let result = match near_sdk::serde_json::to_vec(&result) {
+                    Ok(v) => v,
+                    Err(_) => {
+                        ::near_sdk::env::panic_str(
+                            "Failed to serialize the return value using JSON.",
+                        )
+                    }
+                };
+                ::near_sdk::env::value_return(&result);
+            }
+            if <Hello as ::near_sdk::state::ContractState>::__NEAR_WRITE_STATE_AFTER_DROP {
+                let _result = result;
+            } else {
+                <Hello as ::near_sdk::state::ContractState>::state_write(&contract);
+                return;
+            }
+            <Hello as ::near_sdk::state::ContractState>::__near_state_write_and_drop(
+                contract,
+            );
         }
         ::std::result::Result::Err(err) => ::near_sdk::FunctionError::panic(&err),
     }

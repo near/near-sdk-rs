@@ -65,13 +65,11 @@ impl ImplItemMethodInfo {
         let contract_init = self.contract_init_tokens();
         let method_invocation_with_return = self.method_invocation_with_return_tokens();
         let contract_ser = self.contract_ser_tokens();
-        let value_ser = self.value_ser_tokens();
         let value_return = self.value_return_tokens();
 
         quote! {
             #contract_init
             #method_invocation_with_return
-            #value_ser
             #value_return
             #contract_ser
         }
@@ -81,7 +79,6 @@ impl ImplItemMethodInfo {
         let contract_init = self.contract_init_tokens();
         let method_invocation_with_return = self.method_invocation_with_return_tokens();
         let contract_ser = self.contract_ser_tokens();
-        let value_ser = self.value_ser_tokens();
         let value_return = self.value_return_tokens();
         let result_identifier = self.result_identifier();
 
@@ -90,7 +87,6 @@ impl ImplItemMethodInfo {
             #method_invocation_with_return
             match #result_identifier {
                 ::std::result::Result::Ok(#result_identifier) => {
-                    #value_ser
                     #value_return
                     #contract_ser
                 }
@@ -291,7 +287,7 @@ impl ImplItemMethodInfo {
         let contract_ser = || {
             let struct_type = &self.struct_type;
             quote! {
-                <#struct_type as ::near_sdk::state::ContractState>::state_write(&contract);
+                <#struct_type as ::near_sdk::state::ContractState>::__near_state_write_and_drop(contract);
             }
         };
 
@@ -423,13 +419,30 @@ impl ImplItemMethodInfo {
     fn value_return_tokens(&self) -> TokenStream2 {
         use MethodKind::*;
 
+        let value_ser = self.value_ser_tokens();
         let value_return = || {
             quote! {
+                #value_ser
                 ::near_sdk::env::value_return(&result);
             }
         };
 
         match &self.attr_signature_info.method_kind {
+            // A generated state impl drops the returned value before the state is written.
+            Call(call_method) if call_method.receiver.is_some() => {
+                let value_return = value_return();
+                let state = &self.struct_type;
+                let state = quote! { <#state as ::near_sdk::state::ContractState> };
+                quote! {
+                    { #value_return }
+                    if #state::__NEAR_WRITE_STATE_AFTER_DROP {
+                        let _result = result;
+                    } else {
+                        #state::state_write(&contract);
+                        return;
+                    }
+                }
+            }
             Call(_) => value_return(),
 
             // There is no value returned on init, only the newly created contract is written to the
