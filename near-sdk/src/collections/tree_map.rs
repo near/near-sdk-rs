@@ -824,7 +824,7 @@ where
         for _ in 0..n {
             // Skip over elements not iterated over to get to `nth`. This avoids loading values
             // from storage.
-            self.progress_key();
+            self.progress_key()?;
         }
 
         let key = self.progress_key()?;
@@ -1923,6 +1923,18 @@ mod tests {
     fn test_range_panics_non_overlap_excl_excl() {
         let map: TreeMap<u32, u32> = TreeMap::new(next_trie_id());
         let _ = map.range((Bound::Excluded(2), Bound::Excluded(1)));
+    }
+
+    #[test]
+    fn test_nth_stops_at_the_end() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            test_env::setup_free();
+            let mut map: TreeMap<u8, u8> = TreeMap::new(next_trie_id());
+            map.insert(&1, &1);
+            sender.send(map.iter().nth(usize::MAX)).unwrap();
+        });
+        assert_eq!(receiver.recv_timeout(std::time::Duration::from_secs(10)), Ok(None));
     }
 
     #[test]
