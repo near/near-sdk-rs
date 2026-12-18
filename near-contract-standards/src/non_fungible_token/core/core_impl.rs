@@ -3,7 +3,7 @@ use std::{collections::HashMap, ops::Deref};
 use near_sdk::{
     AccountId, BorshStorageKey, Gas, IntoStorageKey, PromiseOrValue, StorageUsage,
     assert_one_yocto,
-    borsh::BorshSerialize,
+    borsh::{self, BorshSerialize},
     collections::{LookupMap, TreeMap, UnorderedSet},
     env,
     json_types::Base64VecU8,
@@ -67,6 +67,17 @@ pub struct NonFungibleToken {
 #[borsh(crate = "near_sdk::borsh")]
 pub enum StorageKey {
     TokensPerOwner { account_hash: Vec<u8> },
+}
+
+// The prefix depends on `tokens_per_owner`, which Borsh serializes as its own prefix, so the
+// `NonFungibleToken`s of one contract don't share an owner's set.
+fn new_owner_tokens(
+    tokens_per_owner: &LookupMap<AccountId, UnorderedSet<TokenId>>,
+    owner_id: &AccountId,
+) -> UnorderedSet<TokenId> {
+    let key = borsh::to_vec(&(tokens_per_owner, owner_id))
+        .unwrap_or_else(|_| env::panic_str("Cannot serialize the tokens per owner key"));
+    UnorderedSet::new(StorageKey::TokensPerOwner { account_hash: env::sha256(&key) })
 }
 
 impl NonFungibleToken {
@@ -135,9 +146,7 @@ impl NonFungibleToken {
             );
         }
         if let Some(tokens_per_owner) = &mut self.tokens_per_owner {
-            let u = &mut UnorderedSet::new(StorageKey::TokensPerOwner {
-                account_hash: env::sha256(tmp_owner_id.as_bytes()),
-            });
+            let u = &mut new_owner_tokens(tokens_per_owner, &tmp_owner_id);
             u.insert(&tmp_token_id);
             tokens_per_owner.insert(&tmp_owner_id, u);
         }
@@ -224,11 +233,8 @@ impl NonFungibleToken {
                 tokens_per_owner.insert(from, &owner_tokens);
             }
 
-            let mut receiver_tokens = tokens_per_owner.get(to).unwrap_or_else(|| {
-                UnorderedSet::new(StorageKey::TokensPerOwner {
-                    account_hash: env::sha256(to.as_bytes()),
-                })
-            });
+            let mut receiver_tokens =
+                tokens_per_owner.get(to).unwrap_or_else(|| new_owner_tokens(tokens_per_owner, to));
             receiver_tokens.insert(token_id);
             tokens_per_owner.insert(to, &receiver_tokens);
         }
@@ -402,11 +408,9 @@ impl NonFungibleToken {
 
         // Enumeration extension: Record tokens_per_owner for use with enumeration view methods.
         if let Some(tokens_per_owner) = &mut self.tokens_per_owner {
-            let mut token_ids = tokens_per_owner.get(&owner_id).unwrap_or_else(|| {
-                UnorderedSet::new(StorageKey::TokensPerOwner {
-                    account_hash: env::sha256(owner_id.as_bytes()),
-                })
-            });
+            let mut token_ids = tokens_per_owner
+                .get(&owner_id)
+                .unwrap_or_else(|| new_owner_tokens(tokens_per_owner, &owner_id));
             token_ids.insert(&token_id);
             tokens_per_owner.insert(&owner_id, &token_ids);
         }
@@ -565,6 +569,38 @@ mod tests {
     use near_sdk::mock::MockAction;
     use near_sdk::test_utils::{self, VMContextBuilder};
     use near_sdk::{NearToken, testing_env};
+
+    #[test]
+    fn collections_of_one_contract_keep_an_owners_tokens_apart() {
+        testing_env!(VMContextBuilder::new().build());
+        let [owner, old_owner] = [1, 2].map(test_utils::accounts);
+        let [mut a, mut b] = [b'a', b'b'].map(|name| {
+            NonFungibleToken::new(
+                vec![name, b'o'],
+                owner.clone(),
+                None::<Vec<u8>>,
+                Some(vec![name, b'e']),
+                None::<Vec<u8>>,
+            )
+        });
+        // A set stored by 5.32.1, whose prefix depended on the owner only
+        let mut stored = UnorderedSet::new(StorageKey::TokensPerOwner {
+            account_hash: env::sha256(old_owner.as_bytes()),
+        });
+        stored.insert(&"old".to_string());
+        a.tokens_per_owner.as_mut().unwrap().insert(&old_owner, &stored);
+
+        a.internal_mint_with_refund("1".to_string(), owner.clone(), None, None);
+        b.internal_mint_with_refund("2".to_string(), owner.clone(), None, None);
+        a.internal_mint_with_refund("3".to_string(), old_owner.clone(), None, None);
+
+        let tokens = |nft: &NonFungibleToken, owner_id: &AccountId| {
+            nft.tokens_per_owner.as_ref().unwrap().get(owner_id).unwrap().to_vec()
+        };
+        assert_eq!(tokens(&a, &owner), ["1"]);
+        assert_eq!(tokens(&b, &owner), ["2"]);
+        assert_eq!(tokens(&a, &old_owner), ["old", "3"]);
+    }
 
     fn setup() -> (NonFungibleToken, AccountId, AccountId, AccountId) {
         let owner: AccountId = "owner.near".parse().unwrap();
