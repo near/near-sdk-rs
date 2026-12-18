@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.33.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.32.1...near-sdk-v5.33.0) - 2026-12-18
+
+### Added
+
+- *(events)* support plain data in NEP-297 events ([#1729](https://github.com/near/near-sdk-rs/pull/1729))
+
+### Fixed
+
+- *(macros)* write the root state after dropping the contract ([#1731](https://github.com/near/near-sdk-rs/pull/1731))
+- *(macros)* do not drop a default-built state in `&self` methods ([#1730](https://github.com/near/near-sdk-rs/pull/1730))
+- *(collections)* return None from TreeMap Cursor::last when exhausted ([#1727](https://github.com/near/near-sdk-rs/pull/1727))
+- *(macros)* mark #[private] methods as call in the ABI ([#1733](https://github.com/near/near-sdk-rs/pull/1733))
+
+### Other
+
+- Merge commit from fork
+- Merge commit from fork
+- Merge commit from fork
+- Merge commit from fork
+- Merge commit from fork
+- Merge commit from fork
+- Merge commit from fork
+- Merge commit from fork
+
 ### Changed
 
 - `Nep297Event::new` now nests the entire payload under `data`. For payloads that already serialize an `event` field and optional `data`, switch to `Nep297Event::new_tagged` with the same arguments to preserve the log format. `#[near(event_json)]` handles this automatically.
