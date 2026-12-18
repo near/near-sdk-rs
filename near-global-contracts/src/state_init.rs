@@ -53,21 +53,21 @@ impl StateInit {
     pub fn derive_account_id(&self) -> near_account_id::AccountId {
         let hash: [u8; 32];
 
-        #[cfg(any(near, feature = "__near-sdk-unit-testing"))]
-        {
-            let serialized = borsh::to_vec(self).unwrap_or_else(|_| unreachable!());
-            // SAFETY: keccak256 hash will always generate 32 bytes
-            hash = near_sdk_env::keccak256_array(&serialized);
-        }
-        #[cfg(not(any(near, feature = "__near-sdk-unit-testing")))]
-        {
-            use digest_io::IoWrapper;
-            use sha3::Digest;
+        cfg_select! {
+            any(near, feature = "__near-sdk-unit-testing") => {
+                let serialized = borsh::to_vec(self).unwrap_or_else(|_| unreachable!());
+                // SAFETY: keccak256 hash will always generate 32 bytes
+                hash = near_sdk_env::keccak256_array(&serialized);
+            }
+            _ => {
+                use digest_io::IoWrapper;
+                use sha3::Digest;
 
-            let mut hasher = IoWrapper(sha3::Keccak256::new());
-            borsh::to_writer(&mut hasher, self).unwrap_or_else(|_| unreachable!());
-            // SAFETY: keccak256 hash will always generate 32 bytes
-            hash = hasher.0.finalize().into();
+                let mut hasher = IoWrapper(sha3::Keccak256::new());
+                borsh::to_writer(&mut hasher, self).unwrap_or_else(|_| unreachable!());
+                // SAFETY: keccak256 hash will always generate 32 bytes
+                hash = hasher.0.finalize().into();
+            }
         }
 
         // SAFETY: 20 bytes-long hash will produce 40 hex chars.

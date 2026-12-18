@@ -10,16 +10,12 @@ macro_rules! execute_target_specific {
         host: $host_block:block,
         local: $local_block:block $(,)?
      ) => {
-        #[cfg(any(
-            all(near, target_arch = "wasm32"),
-            all(feature = "__near-sdk-unit-testing", not(doctest))
-        ))]
-        $host_block
-
-        #[cfg(not(any(
-            all(near, target_arch = "wasm32"),
-            all(feature = "__near-sdk-unit-testing", not(doctest))
-        )))]
-        $local_block
+        cfg_select! {
+            any(
+                all(near, target_arch = "wasm32"),
+                all(feature = "__near-sdk-unit-testing", not(doctest))
+            ) =>  { $host_block }
+            _ => { $local_block }
+        }
     };
 }
