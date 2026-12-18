@@ -19,17 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - *(macros)* do not drop a default-built state in `&self` methods ([#1730](https://github.com/near/near-sdk-rs/pull/1730))
 - *(collections)* return None from TreeMap Cursor::last when exhausted ([#1727](https://github.com/near/near-sdk-rs/pull/1727))
 - *(macros)* mark #[private] methods as call in the ABI ([#1733](https://github.com/near/near-sdk-rs/pull/1733))
-
-### Other
-
-- Merge commit from fork
-- Merge commit from fork
-- Merge commit from fork
-- Merge commit from fork
-- Merge commit from fork
-- Merge commit from fork
-- Merge commit from fork
-- Merge commit from fork
+- *(macros)* keep generated wasm exports out of the contract's namespace
+- *(macros)* call a trait-impl `#[init]` method through its trait
+- *(macros)* reject contract methods named like a toolchain symbol
+- *(macros)* make `#[callback_result]` outcomes safe to act on for untrusted callees
+- *(near-sdk-core)* read only the `Allowance` value when Borsh-deserializing
+- deprecate `env::state_exists`, which ignores a custom state key
+- *(collections)* stop TreeMap cursor `nth` at the end of the range
+- *(store)* release storage when `TreeMap::remove` frees a node
+- *(store)* start a nested `LazyOption` empty, keep `new(key, None)` as it was
 
 ### Changed
 
