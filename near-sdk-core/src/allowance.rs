@@ -67,7 +67,7 @@ impl borsh::BorshSerialize for Allowance {
 #[cfg(feature = "borsh")]
 impl borsh::BorshDeserialize for Allowance {
     fn deserialize_reader<R: std::io::Read>(reader: &mut R) -> std::io::Result<Self> {
-        let opt: Option<u128> = borsh::de::from_reader(reader)?;
+        let opt: Option<u128> = borsh::BorshDeserialize::deserialize_reader(reader)?;
         match opt {
             None => Ok(Allowance::Unlimited),
             Some(val) => {
@@ -97,6 +97,10 @@ mod test {
         let limited = Allowance::limited(NearToken::from_yoctonear(1)).unwrap();
         let token = Some(NearToken::from_yoctonear(1));
         assert_eq!(borsh::to_vec(&limited).unwrap(), borsh::to_vec(&token).unwrap());
+
+        let list = vec![unlimited, limited];
+        let bytes = borsh::to_vec(&list).unwrap();
+        assert_eq!(borsh::from_slice::<Vec<Allowance>>(&bytes).unwrap(), list);
     }
 
     #[test]
