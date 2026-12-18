@@ -260,6 +260,15 @@ compile_error!(
 /// }
 /// ```
 ///
+/// ### Method names reserved for the Rust toolchain
+///
+/// A method is exported from the contract's Wasm under its own name, where it would replace a
+/// toolchain function of that name. So `#[near]` rejects an exported method whose name starts
+/// with `__` (other than `__external_call`) or is one of the toolchain's math and memory
+/// functions, such as `round`, `log` or `memcpy`. `#[allow_toolchain_symbol]` on the method
+/// keeps the name, which is only correct if nothing in the build uses the replaced function. A
+/// method can never be named `memory`.
+///
 /// ### Reference to [Implementation of `#[near]` macro](near#implementation-of-near-macro-and-host-functions-calls-used) (How does it work?)
 ///
 /// ### Auto-generated method wrappers on [`<ContractType>Ext`](near#contracttypeext-struct-auto-generated-for-cross-contract-calls)

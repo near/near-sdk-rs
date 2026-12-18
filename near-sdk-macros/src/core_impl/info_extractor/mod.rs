@@ -12,6 +12,8 @@ pub use handle_result_attr::HandleResultAttr;
 mod attr_sig_info;
 pub use attr_sig_info::AttrSigInfo;
 
+mod export_name;
+
 mod impl_item_method_info;
 pub use impl_item_method_info::ImplItemMethodInfo;
 

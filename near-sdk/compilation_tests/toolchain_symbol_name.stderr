@@ -1,0 +1,17 @@
+error: a contract method can't be named `round`: it is exported as the symbol `round`, which is reserved for the Rust toolchain. In the contract's Wasm the method would replace the toolchain's function of that name, such as the one behind `f64::round` for a method named `round`. Rename the method, or keep the name with `#[allow_toolchain_symbol]` if the contract and its dependencies never use that function.
+  --> compilation_tests/toolchain_symbol_name.rs:13:12
+   |
+13 |     pub fn round(&self) -> u64 {
+   |            ^^^^^
+
+error: a contract method can't be named `__round`: it is exported as the symbol `__round`, which is reserved for the Rust toolchain. In the contract's Wasm the method would replace the toolchain's function of that name, such as the one behind `f64::round` for a method named `round`. Rename the method, or keep the name with `#[allow_toolchain_symbol]` if the contract and its dependencies never use that function.
+  --> compilation_tests/toolchain_symbol_name.rs:17:12
+   |
+17 |     pub fn __round(&self) -> u64 {
+   |            ^^^^^^^
+
+error: a contract method can't be named `memory`: the contract's Wasm exports its memory under that name, and with a second export of the same name every call to the contract fails. Rename the method.
+  --> compilation_tests/toolchain_symbol_name.rs:22:12
+   |
+22 |     pub fn memory(&self) -> u64 {
+   |            ^^^^^^

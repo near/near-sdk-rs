@@ -54,4 +54,6 @@ fn compilation_tests() {
     t.compile_fail("compilation_tests/external_call_init.rs");
     t.compile_fail("compilation_tests/external_call_init_ignore_state.rs");
     t.compile_fail("compilation_tests/external_call_not_pub.rs");
+    t.compile_fail("compilation_tests/toolchain_symbol_name.rs");
+    t.pass("compilation_tests/toolchain_symbol_allowed.rs");
 }
