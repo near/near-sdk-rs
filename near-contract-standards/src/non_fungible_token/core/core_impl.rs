@@ -20,7 +20,13 @@ use crate::non_fungible_token::{
 
 use super::resolver::NonFungibleTokenResolver;
 
-const GAS_FOR_RESOLVE_TRANSFER: Gas = Gas::from_tgas(5);
+// `nft_transfer_call` reserves this for `nft_resolve_transfer`, plus an amount for each byte
+// of the token id. It covers a return at both limits below, with a NEAR-implicit receiver.
+const GAS_FOR_RESOLVE_TRANSFER: Gas = Gas::from_tgas(17);
+const GAS_FOR_RESOLVE_TRANSFER_PER_TOKEN_ID_BYTE: Gas = Gas::from_ggas(25);
+
+pub(crate) const MAX_APPROVALS_PER_TOKEN: usize = 32;
+const MAX_TOKEN_ID_LEN: usize = 256;
 
 /// Implementation of the non-fungible token standard.
 /// Allows to include NEP-171 compatible token to any contract.
@@ -31,6 +37,10 @@ const GAS_FOR_RESOLVE_TRANSFER: Gas = Gas::from_tgas(5);
 ///     - NonFungibleTokenMetadata -- return metadata for the token in NEP-177, up to contract to implement.
 ///
 /// For example usage, see examples/non-fungible-token/src/lib.rs.
+///
+/// `nft_transfer_call` reserves 17 Tgas and 25 Ggas for each byte of the token id for
+/// `nft_resolve_transfer`. A token has at most 32 approved accounts, and a token id at most
+/// 256 bytes.
 #[near]
 pub struct NonFungibleToken {
     // owner of contract
@@ -158,6 +168,35 @@ impl NonFungibleToken {
             token_metadata_by_id.remove(&tmp_token_id);
         }
         self.owner_by_id.remove(&tmp_token_id);
+    }
+
+    /// Storage in bytes that `token_id` can come to need after it is minted to `owner_id`: a
+    /// longer owner id, the record of a new owner's tokens, and its approval records. A mint
+    /// with a `refund_id` charges for it; a contract that mints without one must charge for it
+    /// itself. It writes to storage, so a view method can't call it.
+    pub fn storage_reserve_for_mint(
+        &mut self,
+        #[allow(clippy::ptr_arg)] token_id: &TokenId,
+        owner_id: &AccountId,
+    ) -> StorageUsage {
+        let longer_owner_id = (AccountId::MAX_LEN - owner_id.len()) as StorageUsage;
+        let mut bytes = longer_owner_id;
+        if let Some(tokens_per_owner) = &mut self.tokens_per_owner {
+            // The mint pays for the owner's record unless the owner has one
+            if let Some(owner_tokens) = tokens_per_owner.remove(owner_id) {
+                let storage_usage = env::storage_usage();
+                tokens_per_owner.insert(owner_id, &owner_tokens);
+                bytes += env::storage_usage() - storage_usage;
+            }
+            bytes += longer_owner_id;
+        }
+        if let Some(approvals_by_id) = &mut self.approvals_by_id {
+            bytes += bytes_of_new_record(approvals_by_id, token_id, &HashMap::new());
+        }
+        if let Some(next_approval_id_by_id) = &mut self.next_approval_id_by_id {
+            bytes += bytes_of_new_record(next_approval_id_by_id, token_id, &1);
+        }
+        bytes
     }
 
     /// Transfer token_id from `from` to `to`
@@ -319,6 +358,8 @@ impl NonFungibleToken {
     ///   Typically the account will be the owner. If `None`, will not refund. This is useful for delaying refunding
     ///   until multiple tokens have been minted.
     ///
+    /// The storage costs include [`storage_reserve_for_mint`](Self::storage_reserve_for_mint).
+    ///
     /// Returns the newly minted token and does not emit the mint event. This allows minting multiple before emitting.
     pub fn internal_mint_with_refund(
         &mut self,
@@ -333,11 +374,21 @@ impl NonFungibleToken {
         if self.token_metadata_by_id.is_some() && token_metadata.is_none() {
             env::panic_str("Must provide metadata");
         }
+        if token_id.len() > MAX_TOKEN_ID_LEN {
+            env::panic_str("token_id must be at most 256 bytes long");
+        }
         if self.owner_by_id.get(&token_id).is_some() {
             env::panic_str("token_id must be unique");
         }
 
         let owner_id: AccountId = token_owner_id;
+
+        // Before the mint writes the owner's record
+        let storage_reserve = if initial_storage_usage.is_some() {
+            self.storage_reserve_for_mint(&token_id, &owner_id)
+        } else {
+            0
+        };
 
         // Core behavior: every token must have an owner
         self.owner_by_id.insert(&token_id, &owner_id);
@@ -365,13 +416,29 @@ impl NonFungibleToken {
             if self.approvals_by_id.is_some() { Some(HashMap::new()) } else { None };
 
         if let Some((id, storage_usage)) = initial_storage_usage {
-            refund_deposit_to_account(env::storage_usage() - storage_usage, id)
+            refund_deposit_to_account(env::storage_usage() - storage_usage + storage_reserve, id)
         }
 
         // Return any extra attached deposit not used for storage
 
         Token { token_id, owner_id, metadata: token_metadata, approved_account_ids }
     }
+}
+
+// Storage in bytes of `value` as a new record of `map`, which is left as it was.
+fn bytes_of_new_record<K, V>(map: &mut LookupMap<K, V>, key: &K, value: &V) -> StorageUsage
+where
+    K: BorshSerialize,
+    V: BorshSerialize + near_sdk::borsh::BorshDeserialize,
+{
+    if map.contains_key(key) {
+        return 0;
+    }
+    let storage_usage = env::storage_usage();
+    map.insert(key, value);
+    let bytes = env::storage_usage() - storage_usage;
+    map.remove(key);
+    bytes
 }
 
 impl NonFungibleTokenCore for NonFungibleToken {
@@ -399,6 +466,14 @@ impl NonFungibleTokenCore for NonFungibleToken {
         let sender_id = env::predecessor_account_id();
         let (old_owner, old_approvals) =
             self.internal_transfer(&sender_id, &receiver_id, &token_id, approval_id, memo);
+        // The resolver restores these approvals, and its gas covers the limit only
+        require!(
+            old_approvals.as_ref().is_none_or(|ids| ids.len() <= MAX_APPROVALS_PER_TOKEN),
+            "Too many approved accounts for nft_transfer_call"
+        );
+        let gas_for_resolve_transfer = GAS_FOR_RESOLVE_TRANSFER.saturating_add(
+            GAS_FOR_RESOLVE_TRANSFER_PER_TOKEN_ID_BYTE.saturating_mul(token_id.len() as u64),
+        );
         // Initiating receiver's call and the callback
         ext_nft_receiver::ext(receiver_id.clone())
             // forward all remaining gas to `nft_on_transfer`
@@ -406,7 +481,7 @@ impl NonFungibleTokenCore for NonFungibleToken {
             .nft_on_transfer(sender_id, old_owner.clone(), token_id.clone(), msg)
             .then(
                 ext_nft_resolver::ext(env::current_account_id())
-                    .with_static_gas(GAS_FOR_RESOLVE_TRANSFER)
+                    .with_static_gas(gas_for_resolve_transfer)
                     // do not distribute remaining gas for `nft_resolve_transfer`
                     .with_unused_gas_weight(0)
                     .nft_resolve_transfer(old_owner, receiver_id, token_id, old_approvals),
@@ -485,8 +560,11 @@ impl NonFungibleTokenResolver for NonFungibleToken {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::non_fungible_token::approval::NonFungibleTokenApproval;
+    use crate::non_fungible_token::utils::bytes_for_approved_account_id;
+    use near_sdk::mock::MockAction;
     use near_sdk::test_utils::{self, VMContextBuilder};
-    use near_sdk::testing_env;
+    use near_sdk::{NearToken, testing_env};
 
     fn setup() -> (NonFungibleToken, AccountId, AccountId, AccountId) {
         let owner: AccountId = "owner.near".parse().unwrap();
@@ -522,5 +600,92 @@ mod tests {
                 r#"EVENT_JSON:{{"standard":"nep171","version":"1.0.0","event":"nft_transfer","data":[{{"old_owner_id":"{owner}","new_owner_id":"receiver.near","token_ids":["0"],"authorized_id":"{approved}"}}]}}"#
             )]
         );
+    }
+
+    /// The gas `nft_transfer_call` gives `nft_resolve_transfer` for a token with an id of
+    /// `id_len` bytes and `approvals` approved accounts.
+    fn gas_for_resolve_transfer(id_len: usize, approvals: usize) -> Gas {
+        let (mut nft, owner, _, receiver) = setup();
+        testing_env!(
+            VMContextBuilder::new()
+                .predecessor_account_id(owner.clone())
+                .attached_deposit(NearToken::from_yoctonear(1))
+                .build()
+        );
+        let token_id = "x".repeat(id_len);
+        nft.owner_by_id.insert(&token_id, &owner);
+        let approved: HashMap<AccountId, u64> =
+            (0..approvals).map(|n| (format!("{n}.near").parse().unwrap(), 1)).collect();
+        nft.approvals_by_id.as_mut().unwrap().insert(&token_id, &approved);
+
+        let _ = nft.nft_transfer_call(receiver, token_id, None, None, String::new());
+
+        test_utils::get_created_receipts()
+            .into_iter()
+            .flat_map(|receipt| receipt.actions)
+            .find_map(|action| match action {
+                MockAction::FunctionCallWeight { method_name, prepaid_gas, .. }
+                    if method_name == b"nft_resolve_transfer" =>
+                {
+                    Some(prepaid_gas)
+                }
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn transfer_call_reserves_gas_for_resolve_transfer() {
+        // 17 Tgas and 25 Ggas for each byte of the token id
+        assert_eq!(gas_for_resolve_transfer(256, 32), Gas::from_ggas(23_400));
+    }
+
+    #[test]
+    #[should_panic(expected = "Too many approved accounts for nft_transfer_call")]
+    fn transfer_call_refuses_a_token_with_33_approvals() {
+        gas_for_resolve_transfer(1, 33);
+    }
+
+    #[test]
+    #[should_panic(expected = "token_id must be at most 256 bytes long")]
+    fn mint_refuses_a_token_id_of_257_bytes() {
+        let (mut nft, owner, _, _) = setup();
+        nft.internal_mint_with_refund("x".repeat(257), owner, None, None);
+    }
+
+    #[test]
+    fn mint_charges_for_the_storage_a_token_needs_later() {
+        let [owner, buyer, market] = ["owner.near".to_string(), "b".repeat(64), "c".repeat(64)]
+            .map(|id| id.parse::<AccountId>().unwrap());
+        let mut context = VMContextBuilder::new();
+        context.predecessor_account_id(owner.clone()).attached_deposit(NearToken::from_near(1));
+        testing_env!(context.build());
+        let mut nft = NonFungibleToken::new(
+            b"o".to_vec(),
+            owner.clone(),
+            None::<Vec<u8>>,
+            Some(b"e".to_vec()),
+            Some(b"a".to_vec()),
+        );
+        let storage_usage = env::storage_usage();
+
+        nft.internal_mint("0".to_string(), owner.clone(), None);
+        let MockAction::Transfer { deposit: refund, .. } =
+            test_utils::get_created_receipts()[0].actions[0].clone()
+        else {
+            panic!("the mint refunds the rest of the deposit")
+        };
+        let charged = NearToken::from_near(1).saturating_sub(refund);
+
+        // The token moves to an account with the longest id, which approves an account
+        nft.internal_transfer(&owner, &buyer, &"0".to_string(), None, None);
+        testing_env!(
+            context.predecessor_account_id(buyer).storage_usage(env::storage_usage()).build()
+        );
+        nft.nft_approve("0".to_string(), market.clone(), None);
+
+        // `nft_approve` charges for the approved account's entry only
+        let used = env::storage_usage() - storage_usage - bytes_for_approved_account_id(&market);
+        assert_eq!(charged, env::storage_byte_cost().saturating_mul(used.into()));
     }
 }

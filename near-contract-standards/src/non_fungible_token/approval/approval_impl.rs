@@ -3,6 +3,7 @@ use crate::non_fungible_token::NonFungibleToken;
 /// on the contract/account that has just been approved. This is not required to implement.
 use crate::non_fungible_token::approval::NonFungibleTokenApproval;
 use crate::non_fungible_token::approval::ext_nft_approval_receiver;
+use crate::non_fungible_token::core::MAX_APPROVALS_PER_TOKEN;
 use crate::non_fungible_token::token::TokenId;
 use crate::non_fungible_token::utils::{
     assert_at_least_one_yocto, bytes_for_approved_account_id, refund_approved_account_ids,
@@ -42,6 +43,10 @@ impl NonFungibleTokenApproval for NonFungibleToken {
         let approved_account_ids = &mut approvals_by_id.get(&token_id).unwrap_or_default();
         let approval_id: u64 = next_approval_id_by_id.get(&token_id).unwrap_or(1u64);
         let old_approval_id = approved_account_ids.insert(account_id.clone(), approval_id);
+        require!(
+            old_approval_id.is_some() || approved_account_ids.len() <= MAX_APPROVALS_PER_TOKEN,
+            "Too many approved accounts for this token"
+        );
 
         // save updated approvals HashMap to contract's LookupMap
         approvals_by_id.insert(&token_id, approved_account_ids);
@@ -150,5 +155,37 @@ impl NonFungibleTokenApproval for NonFungibleToken {
             // account approved, no approval_id given
             true
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use near_sdk::test_utils::{VMContextBuilder, accounts};
+    use near_sdk::{NearToken, testing_env};
+
+    #[test]
+    fn nft_approve_refuses_a_33rd_account() {
+        testing_env!(
+            VMContextBuilder::new()
+                .predecessor_account_id(accounts(0))
+                .attached_deposit(NearToken::from_near(1))
+                .build()
+        );
+        let mut nft = NonFungibleToken::new(
+            b"o".to_vec(),
+            accounts(0),
+            None::<Vec<u8>>,
+            None::<Vec<u8>>,
+            Some(b"a".to_vec()),
+        );
+        nft.internal_mint("0".to_string(), accounts(0), None);
+        let mut approve =
+            |n: usize| nft.nft_approve("0".to_string(), format!("{n}.near").parse().unwrap(), None);
+
+        (0..32).for_each(|n| drop(approve(n)));
+        // Approving an approved account again adds none
+        approve(0);
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| approve(32))).is_err());
     }
 }

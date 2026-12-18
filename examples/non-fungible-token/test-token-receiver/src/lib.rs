@@ -2,8 +2,9 @@
 A stub contract that implements nft_on_transfer for simulation testing nft_transfer_call.
 */
 use near_contract_standards::non_fungible_token::TokenId;
+use near_contract_standards::non_fungible_token::approval::ext_nft_approval;
 use near_contract_standards::non_fungible_token::core::NonFungibleTokenReceiver;
-use near_sdk::{AccountId, Gas, PanicOnDefault, PromiseOrValue, env, log, near, require};
+use near_sdk::{AccountId, Gas, PanicOnDefault, Promise, PromiseOrValue, env, log, near, require};
 
 /// It is estimated that we need to attach 5 TGas for the code execution and 5 TGas for cross-contract call
 const GAS_FOR_NFT_ON_TRANSFER: Gas = Gas::from_tgas(10);
@@ -43,6 +44,7 @@ impl NonFungibleTokenReceiver for TokenReceiver {
     /// * "keep-it-now" - immediately return `false`
     /// * "return-it-later" - make cross-contract call which resolves with `true`
     /// * "keep-it-later" - make cross-contract call which resolves with `false`
+    /// * "approve-and-return-it" - approve 32 accounts for the token, then resolve with `true`
     /// Otherwise panics, which should also return token to `sender_id`
     fn nft_on_transfer(
         &mut self,
@@ -82,6 +84,16 @@ impl NonFungibleTokenReceiver for TokenReceiver {
                     .ok_go(false)
                     .into()
             }
+            "approve-and-return-it" => (0..32)
+                .map(|n| {
+                    ext_nft_approval::ext(env::predecessor_account_id())
+                        .with_attached_deposit(env::storage_byte_cost().saturating_mul(64 + 12))
+                        .nft_approve(token_id.clone(), format!("{n:064x}").parse().unwrap(), None)
+                })
+                .reduce(Promise::and)
+                .unwrap()
+                .then(Self::ext(env::current_account_id()).ok_go(true))
+                .into(),
             _ => env::panic_str("unsupported msg"),
         }
     }

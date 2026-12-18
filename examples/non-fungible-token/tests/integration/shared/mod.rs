@@ -110,7 +110,7 @@ pub async fn mint(
                 }))
                 .gas(Gas::from_tgas(5))
                 // More than the token's storage costs. The token contract refunds the rest.
-                .deposit(NearToken::from_millinear(7)),
+                .deposit(NearToken::from_millinear(10)),
         )
         .await?
         .result()?;

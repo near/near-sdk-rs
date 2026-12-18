@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 use super::*;
 
-const MINT_STORAGE_COST: NearToken = NearToken::from_yoctonear(5870000000000000000000u128);
+// More than a mint charges: the token's storage and the reserve for its later records.
+const MINT_STORAGE_COST: NearToken = NearToken::from_millinear(10);
 
 fn get_context(predecessor_account_id: AccountId) -> VMContextBuilder {
     let mut builder = VMContextBuilder::new();
