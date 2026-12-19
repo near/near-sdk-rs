@@ -199,6 +199,14 @@ jobs:
       - name: Test Format
         run: cargo fmt -- --check
 
+      - name: Check that near-kit uses this workspace's near-sdk-core and near-global-contracts
+        # `cargo tree --invert` fails when the dependency graph has two copies of the crate,
+        # which happens when `[patch.crates-io]` in the root Cargo.toml stops applying
+        run: |
+          for crate in near-sdk-core near-global-contracts; do
+            cargo tree --workspace --invert "$crate" --depth 0
+          done
+
       - run: cargo clippy --tests --all-features -- -Dclippy::all
       - run: cargo clippy --tests --features serde,borsh -- -Dclippy::all
 
