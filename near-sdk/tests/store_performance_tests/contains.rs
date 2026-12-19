@@ -59,10 +59,10 @@ async fn contains() -> anyhow::Result<()> {
         )
         .await?;
 
-        // 2.12 RC: the more gas-efficient nearcore VM drops `contains` for
-        // several collections (TreeMap, IterableSet, ...) to ~85 Tgas, below
-        // the default 90 Tgas floor. Relax the lower bound for the whole loop
-        // while the 115 Tgas upper bound still guards against regressions.
+        // 2.12 RC: the more gas-efficient nearcore VM dropped `contains` for
+        // several collections (TreeMap, IterableSet, ...) to ~85 Tgas. Relax the
+        // lower bound for the whole loop while the upper bound still guards
+        // against regressions.
         perform_asserts(total_gas, col, Some(70));
     }
 

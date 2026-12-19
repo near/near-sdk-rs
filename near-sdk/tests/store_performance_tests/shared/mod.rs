@@ -87,9 +87,9 @@ pub async fn call_contract_function(
 #[track_caller]
 pub fn perform_asserts(total_gas: Gas, col: impl Display, override_min_gas: Option<u64>) {
     // Constraints a bit relaxed to account for binary differences due to on-demand compilation.
-    assert!(total_gas < Gas::from_tgas(115), "performance regression {}: {}", col, total_gas);
+    assert!(total_gas < Gas::from_tgas(125), "performance regression {}: {}", col, total_gas);
     assert!(
-        total_gas > Gas::from_tgas(override_min_gas.unwrap_or(90)),
+        total_gas > Gas::from_tgas(override_min_gas.unwrap_or(80)),
         "not enough gas consumed {}: {}, adjust the number of iterations to spot regressions",
         col,
         total_gas

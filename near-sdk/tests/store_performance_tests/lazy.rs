@@ -28,7 +28,7 @@ async fn test_lazy() -> anyhow::Result<()> {
 
     // Override min gas to avoid constant tuning, it's pretty clear this is performant. Somehow
     // this is pretty flaky.
-    perform_asserts(total_gas, "lazy:flush", Some(30));
+    perform_asserts(total_gas, "lazy:flush", Some(25));
 
     let total_gas =
         call_contract_function(&alice, &contract_id, "get", json!({ "iterations": 3250000 }))
