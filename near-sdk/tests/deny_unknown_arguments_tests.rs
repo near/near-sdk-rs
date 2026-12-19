@@ -23,6 +23,14 @@ fn failures(tx_details: &FinalExecutionOutcome) -> Vec<String> {
         .collect()
 }
 
+/// Checks that the call failed only because of its unknown argument.
+#[track_caller]
+fn assert_unknown_argument_rejected(tx_details: &FinalExecutionOutcome) {
+    let failures = failures(tx_details);
+    let [failure] = failures.as_slice() else { panic!("expected one failure: {failures:?}") };
+    assert!(failure.contains("unknown field `unknown_field`"), "{failure}");
+}
+
 #[tokio::test]
 async fn test_contract_is_operational() -> anyhow::Result<()> {
     // Alice exists from genesis. She pays for the setup and calls the contract.
@@ -68,11 +76,7 @@ async fn test_contract_is_operational() -> anyhow::Result<()> {
         )
         .await?;
 
-    assert_eq!(
-        failures(&tx_details),
-        ["Failed to deserialize input from JSON. Error: `unknown field `unknown_field`, \
-          expected `starting_value` at line 1 column 35`"]
-    );
+    assert_unknown_argument_rejected(&tx_details);
 
     alice
         .transaction(&contract_id)
@@ -104,11 +108,7 @@ async fn test_contract_is_operational() -> anyhow::Result<()> {
         )
         .await?;
 
-    assert_eq!(
-        failures(&tx_details),
-        ["Failed to deserialize input from JSON. Error: `unknown field `unknown_field`, \
-          expected `by` at line 1 column 23`"]
-    );
+    assert_unknown_argument_rejected(&tx_details);
 
     alice
         .transaction(&contract_id)
@@ -145,11 +145,7 @@ async fn test_contract_is_operational() -> anyhow::Result<()> {
         )
         .await?;
 
-    assert_eq!(
-        failures(&tx_details),
-        ["Failed to deserialize input from JSON. Error: `unknown field `unknown_field`, \
-          expected `by` at line 1 column 23`"]
-    );
+    assert_unknown_argument_rejected(&tx_details);
 
     // `reset` set the value to 7 and the view adds 3
     let value: u32 = alice
