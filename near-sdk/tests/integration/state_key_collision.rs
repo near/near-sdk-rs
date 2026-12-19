@@ -1,6 +1,4 @@
-#[path = "common/mod.rs"]
-mod common;
-
+use crate::shared::build_test_contract;
 use near_kit::protocol::Action;
 use near_kit::rpc::Finality;
 use near_kit::signer::InMemorySigner;
@@ -41,7 +39,7 @@ async fn root_state_is_the_last_write() -> anyhow::Result<()> {
         ))
         .wait_until::<ExecutedOptimistic>();
 
-    let wasm = common::build_test_contract("state_key_collision").await?;
+    let wasm = build_test_contract("state_key_collision").await?;
 
     for method in ["take_map", "try_take_map"] {
         // Each method gets a fresh contract: create the account, fund it, deploy the contract and

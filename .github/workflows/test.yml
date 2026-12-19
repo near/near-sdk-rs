@@ -131,13 +131,13 @@ jobs:
       - name: Print rustc && rustdoc version
         run: rustc --version && rustdoc --version
 
-      # `store_performance_tests` asserts gas budgets tied to the pinned 1.95 toolchain;
-      # the numbers drift with rustc codegen, so skip it on stable rather than loosen
+      # The `store_performance` tests assert gas budgets tied to the pinned 1.95 toolchain;
+      # the numbers drift with rustc codegen, so skip them on stable rather than loosen
       # the shared threshold. Stable still checks the suite compiles, links, and passes.
       - name: Run tests with nextest
         run: |
           if [ "${{ matrix.platform.rs }}" = "stable" ]; then
-            cargo nextest run --all ${{ matrix.features }} --profile ci -E 'not binary(store_performance_tests)'
+            cargo nextest run --all ${{ matrix.features }} --profile ci -E 'not test(/^store_performance::/)'
           else
             cargo nextest run --all ${{ matrix.features }} --profile ci
           fi

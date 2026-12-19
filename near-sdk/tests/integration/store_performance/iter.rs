@@ -1,4 +1,4 @@
-use crate::shared::{
+use crate::store_performance::shared::{
     Collection, DEFAULT_INDEX_OFFSET, call_contract_function, perform_asserts, setup,
 };
 use serde_json::json;

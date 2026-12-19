@@ -4,13 +4,12 @@
 //! fails, so actions that need a protocol version above `min_protocol_version` stay behind a
 //! cargo feature.
 
-#[path = "common/mod.rs"]
-mod common;
+use crate::shared::build_test_contract;
 
 #[tokio::test]
 async fn promise_without_universal_accounts_does_not_import_universal_state_init()
 -> anyhow::Result<()> {
-    let wasm = common::build_test_contract("promise_transfer").await?;
+    let wasm = build_test_contract("promise_transfer").await?;
 
     let imports = imported_functions(&wasm)?;
 

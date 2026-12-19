@@ -1,7 +1,4 @@
-//! Shared helpers for integration tests that need a sandbox-deployable wasm
-//! artifact for `tests/test-contracts/*`.
-
-#![allow(dead_code)]
+//! Helpers for the test modules that deploy a contract from `tests/test-contracts/*`.
 
 /// Builds `tests/test-contracts/<name>/` with `cargo near build` and returns the wasm.
 pub async fn build_test_contract(name: &str) -> anyhow::Result<Vec<u8>> {

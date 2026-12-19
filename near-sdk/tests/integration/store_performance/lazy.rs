@@ -1,4 +1,4 @@
-use crate::shared::{call_contract_function, perform_asserts, setup};
+use crate::store_performance::shared::{call_contract_function, perform_asserts, setup};
 use serde_json::json;
 
 #[tokio::test]

@@ -1,6 +1,4 @@
-#[path = "common/mod.rs"]
-mod common;
-
+use crate::shared::build_test_contract;
 use near_kit::protocol::{Action, ActionErrorKind, FunctionCallError};
 use near_kit::rpc::{FinalExecutionOutcome, Finality};
 use near_kit::signer::InMemorySigner;
@@ -52,7 +50,7 @@ async fn test_contract_is_operational() -> anyhow::Result<()> {
         .wait_until::<ExecutedOptimistic>();
 
     // Create the contract account, fund it and deploy the contract
-    let wasm = common::build_test_contract("deny_unknown_arguments").await?;
+    let wasm = build_test_contract("deny_unknown_arguments").await?;
     let contract_id = alice.account_id().sub_account("deny-unknown-arguments")?;
 
     alice

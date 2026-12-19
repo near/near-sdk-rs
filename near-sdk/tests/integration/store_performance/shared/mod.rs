@@ -1,6 +1,4 @@
-#[path = "../../common/mod.rs"]
-mod common;
-
+use crate::shared::build_test_contract;
 use near_kit::protocol::Action;
 use near_kit::signer::InMemorySigner;
 use near_kit::transaction::{ExecutedOptimistic, FunctionCall};
@@ -53,7 +51,7 @@ pub async fn setup(
         .wait_until::<ExecutedOptimistic>();
 
     // Create the contract account, fund it, deploy the contract and initialize it
-    let wasm = common::build_test_contract(contract_name).await?;
+    let wasm = build_test_contract(contract_name).await?;
     let contract_id = alice.account_id().sub_account(contract_name)?;
 
     alice

@@ -321,7 +321,7 @@ fn test_json_emit() {
     }
 }
 
-// Gas consumption tests for emit() similar to store_performance_tests.rs
+// Gas consumption tests for emit() similar to the store_performance tests
 #[cfg(target_os = "linux")]
 mod emit_gas_consumption_tests {
     use super::*;

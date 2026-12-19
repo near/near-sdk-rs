@@ -5,8 +5,6 @@
 //! that near-sdk's own unit tests can select. The mock answers the host's canonicality question
 //! with nearcore's own strict decoder, as the chain does from protocol version 88.
 
-#![cfg(feature = "universal-accounts")]
-
 use near_sdk::mock::MockAction;
 use near_sdk::test_utils::{VMContextBuilder, get_created_receipts};
 use near_sdk::universal_state_init::{
@@ -78,7 +76,7 @@ fn host_and_local_validation_agree() {
     testing_env!(VMContextBuilder::new().build());
 
     let vectors: serde_json::Value = serde_json::from_str(include_str!(
-        "../../near-global-contracts/tests/data/universal_state_init.json"
+        "../../../near-global-contracts/tests/data/universal_state_init.json"
     ))
     .unwrap();
     for (expect_valid, vectors) in [(true, &vectors["valid"]), (false, &vectors["invalid"])] {
