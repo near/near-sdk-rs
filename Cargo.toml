@@ -104,7 +104,12 @@ level = "warn"
 check-cfg = ['cfg(near)']
 
 # near-kit depends on near-sdk-core and near-global-contracts from crates.io. Use this workspace's
-# copies instead, so the tests build a single copy of each
+# copies instead, so the tests build a single copy of each.
+#
+# A patch applies only while the local version matches near-kit's requirement. After a
+# semver-incompatible bump here (near-sdk-core 5.0, near-global-contracts 0.4), the tests still
+# build, with two copies, but the `cargo tree` check in .github/workflows/test.yml fails until
+# near-kit is released against the new version and bumped here.
 [patch.crates-io]
 near-sdk-core = { path = "near-sdk-core" }
 near-global-contracts = { path = "near-global-contracts" }
