@@ -1,5 +1,6 @@
 use crate::store_performance::shared::{
-    Collection, DEFAULT_INDEX_OFFSET, call_contract_function, perform_asserts, setup,
+    Collection, DEFAULT_INDEX_OFFSET, STORE_CONTRACT, call_contract_function, perform_asserts,
+    setup,
 };
 use serde_json::json;
 
@@ -10,7 +11,7 @@ use serde_json::json;
 async fn iterable_vs_unordered() -> anyhow::Result<()> {
     let element_number = 300;
     let deleted_element_number = 299;
-    let (_node, alice, contract_id) = setup("store").await?;
+    let (_node, alice, contract_id) = setup(STORE_CONTRACT).await?;
 
     // We only care about Unordered* and Iterable* collections.
     let collection_types = &[

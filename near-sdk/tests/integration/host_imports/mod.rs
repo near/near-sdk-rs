@@ -9,7 +9,7 @@ use crate::shared::build_test_contract;
 #[tokio::test]
 async fn promise_without_universal_accounts_does_not_import_universal_state_init()
 -> anyhow::Result<()> {
-    let wasm = build_test_contract("promise_transfer").await?;
+    let wasm = build_test_contract("host_imports/contract").await?;
 
     let imports = imported_functions(&wasm)?;
 

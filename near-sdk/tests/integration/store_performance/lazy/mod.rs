@@ -4,7 +4,7 @@ use serde_json::json;
 #[tokio::test]
 #[cfg_attr(not(target_os = "linux"), ignore = "Linux only, run with --include-ignored")]
 async fn test_lazy() -> anyhow::Result<()> {
-    let (_node, alice, contract_id) = setup("lazy").await?;
+    let (_node, alice, contract_id) = setup("store_performance/lazy/contract").await?;
 
     let total_gas =
         call_contract_function(&alice, &contract_id, "insert_delete", json!({ "iterations": 700 }))

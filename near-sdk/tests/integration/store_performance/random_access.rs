@@ -1,5 +1,6 @@
 use crate::store_performance::shared::{
-    Collection, DEFAULT_INDEX_OFFSET, call_contract_function, perform_asserts, setup,
+    Collection, DEFAULT_INDEX_OFFSET, STORE_CONTRACT, call_contract_function, perform_asserts,
+    setup,
 };
 use serde_json::json;
 
@@ -17,7 +18,7 @@ async fn random_access() -> anyhow::Result<()> {
         Collection::Vector,
     ];
     let element_number = 100;
-    let (_node, alice, contract_id) = setup("store").await?;
+    let (_node, alice, contract_id) = setup(STORE_CONTRACT).await?;
 
     // pre-populate
     for col in collection_types {

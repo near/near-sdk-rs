@@ -29,7 +29,7 @@ async fn ref_self_methods_on_default_state() -> anyhow::Result<()> {
 
     // Create the contract account with its own key, fund it and deploy the contract, which has
     // no init method. The contract signs the calls to its `#[private]` method itself
-    let wasm = build_test_contract("default_state").await?;
+    let wasm = build_test_contract("default_state/contract").await?;
     let contract_id = alice.account_id().sub_account("default-state")?;
     let contract_key = SecretKey::generate_ed25519();
 

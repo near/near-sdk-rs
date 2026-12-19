@@ -1,9 +1,10 @@
-//! Helpers for the test modules that deploy a contract from `tests/test-contracts/*`.
+//! Helpers used by several test modules.
 
-/// Builds `tests/test-contracts/<name>/` with `cargo near build` and returns the wasm.
-pub async fn build_test_contract(name: &str) -> anyhow::Result<Vec<u8>> {
+/// Builds the contract in `tests/integration/<contract_dir>/` with `cargo near build` and
+/// returns the wasm.
+pub async fn build_test_contract(contract_dir: &str) -> anyhow::Result<Vec<u8>> {
     let manifest_path =
-        format!("{}/tests/test-contracts/{name}/Cargo.toml", env!("CARGO_MANIFEST_DIR"));
+        format!("{}/tests/integration/{contract_dir}/Cargo.toml", env!("CARGO_MANIFEST_DIR"));
 
     let artifact = tokio::task::spawn_blocking(move || {
         cargo_near_build::build_with_cli(cargo_near_build::BuildOpts {
@@ -16,7 +17,7 @@ pub async fn build_test_contract(name: &str) -> anyhow::Result<Vec<u8>> {
         })
     })
     .await?
-    .map_err(|e| anyhow::anyhow!("compiling test-contract `{name}`: {e:?}"))?;
+    .map_err(|e| anyhow::anyhow!("compiling test contract `{contract_dir}`: {e:?}"))?;
 
     Ok(tokio::fs::read(&artifact).await?)
 }

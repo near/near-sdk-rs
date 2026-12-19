@@ -10,6 +10,9 @@ use strum_macros::Display;
 
 pub const DEFAULT_INDEX_OFFSET: usize = 0;
 
+/// The contract with every collection, which most of the tests measure.
+pub const STORE_CONTRACT: &str = "store_performance/shared/store_contract";
+
 const CALL_GAS: Gas = Gas::from_tgas(150);
 
 #[derive(Serialize, Deserialize, Display, Copy, Clone, PartialEq, Eq, Hash)]
@@ -25,12 +28,12 @@ pub enum Collection {
     Vector,
 }
 
-/// Starts a node with Alice in genesis, deploys `tests/test-contracts/<contract_name>` to
-/// `<contract_name>.alice` and initializes it.
+/// Starts a node with Alice in genesis, deploys the contract in
+/// `tests/integration/<contract_dir>` to `contract.alice` and initializes it.
 ///
 /// The node stops when the returned `Sandbox` is dropped, so keep it until the test ends.
 pub async fn setup(
-    contract_name: &str,
+    contract_dir: &str,
 ) -> anyhow::Result<(Sandbox, SigningNear<ExecutedOptimistic>, AccountId)> {
     // Alice exists from genesis. She pays for the setup and calls the contract.
     let alice_account = GenesisAccount::default_with_name(account!("alice"));
@@ -51,8 +54,8 @@ pub async fn setup(
         .wait_until::<ExecutedOptimistic>();
 
     // Create the contract account, fund it, deploy the contract and initialize it
-    let wasm = build_test_contract(contract_name).await?;
-    let contract_id = alice.account_id().sub_account(contract_name)?;
+    let wasm = build_test_contract(contract_dir).await?;
+    let contract_id = alice.account_id().sub_account("contract")?;
 
     alice
         .transaction(&contract_id)

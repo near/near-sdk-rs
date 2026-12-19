@@ -1,5 +1,6 @@
 use crate::store_performance::shared::{
-    Collection, DEFAULT_INDEX_OFFSET, call_contract_function, perform_asserts, setup,
+    Collection, DEFAULT_INDEX_OFFSET, STORE_CONTRACT, call_contract_function, perform_asserts,
+    setup,
 };
 use serde_json::json;
 
@@ -17,7 +18,7 @@ async fn insert_and_remove() -> anyhow::Result<()> {
         Collection::Vector,
     ];
 
-    let (_node, alice, contract_id) = setup("store").await?;
+    let (_node, alice, contract_id) = setup(STORE_CONTRACT).await?;
     // insert test, max_iterations here is the number of elements to insert. It's used to measure
     // relative performance.
     for (col, max_iterations) in collection_types.map(|col| match col {
