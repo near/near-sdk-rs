@@ -67,7 +67,6 @@ near-sdk-macros = { path = "near-sdk-macros", version = "~5.33.0" }
 near-sys = { path = "near-sys", version = "~0.4.3" }
 near-token = "0.3"
 near-vm-runner = { version = "0.39.0", default-features = false }
-near-workspaces = "0.24.0"
 object = { version = "0.40", default-features = false }
 once_cell = { version = "1.17", default-features = false }
 openssl = "0.10"

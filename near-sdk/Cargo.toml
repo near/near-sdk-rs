@@ -95,7 +95,6 @@ object = { workspace = true, features = ["read", "std"] }
 cargo-near-build = { workspace = true }
 near-kit = { workspace = true }
 near-sandbox = { workspace = true }
-near-workspaces = { workspace = true, features = ["unstable"] }
 anyhow = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
 strum = { workspace = true }
