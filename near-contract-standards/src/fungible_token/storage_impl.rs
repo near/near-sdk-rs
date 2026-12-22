@@ -2,7 +2,7 @@ use crate::fungible_token::events::FtBurn;
 use crate::fungible_token::{Balance, FungibleToken};
 use crate::storage_management::{StorageBalance, StorageBalanceBounds, StorageManagement};
 use near_sdk::json_types::U128;
-use near_sdk::{assert_one_yocto, env, log, AccountId, NearToken, Promise};
+use near_sdk::{AccountId, NearToken, Promise, assert_one_yocto, env, log};
 
 impl FungibleToken {
     /// Internal method that returns the Account ID and the balance in case the account was
@@ -123,16 +123,18 @@ impl StorageManagement for FungibleToken {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use near_sdk::test_utils::{get_logs, VMContextBuilder};
+    use near_sdk::test_utils::{VMContextBuilder, get_logs};
     use near_sdk::testing_env;
 
     /// Unregisters `owner.near` while it holds `balance` tokens and returns the token.
     fn unregister(balance: Balance, force: Option<bool>) -> FungibleToken {
         let owner: AccountId = "owner.near".parse().unwrap();
-        testing_env!(VMContextBuilder::new()
-            .predecessor_account_id(owner.clone())
-            .attached_deposit(NearToken::from_yoctonear(1))
-            .build());
+        testing_env!(
+            VMContextBuilder::new()
+                .predecessor_account_id(owner.clone())
+                .attached_deposit(NearToken::from_yoctonear(1))
+                .build()
+        );
         let mut token = FungibleToken::new(b"t".to_vec());
         token.internal_register_account(&owner);
         token.internal_deposit(&owner, balance);
