@@ -1,10 +1,12 @@
+use crate::fungible_token::events::FtBurn;
 use crate::fungible_token::{Balance, FungibleToken};
 use crate::storage_management::{StorageBalance, StorageBalanceBounds, StorageManagement};
-use near_sdk::{AccountId, NearToken, Promise, assert_one_yocto, env, log};
+use near_sdk::json_types::U128;
+use near_sdk::{assert_one_yocto, env, log, AccountId, NearToken, Promise};
 
 impl FungibleToken {
     /// Internal method that returns the Account ID and the balance in case the account was
-    /// unregistered.
+    /// unregistered. Emits [`FtBurn`] if the account still held tokens.
     pub fn internal_storage_unregister(
         &mut self,
         force: Option<bool>,
@@ -16,6 +18,9 @@ impl FungibleToken {
             if balance == 0 || force {
                 self.accounts.remove(&account_id);
                 self.total_supply -= balance;
+                if balance > 0 {
+                    FtBurn { owner_id: &account_id, amount: U128(balance), memo: None }.emit();
+                }
                 Promise::new(account_id.clone())
                     .transfer(
                         self.storage_balance_bounds()
@@ -112,5 +117,47 @@ impl StorageManagement for FungibleToken {
 
     fn storage_balance_of(&self, account_id: AccountId) -> Option<StorageBalance> {
         self.internal_storage_balance_of(&account_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use near_sdk::test_utils::{get_logs, VMContextBuilder};
+    use near_sdk::testing_env;
+
+    /// Unregisters `owner.near` while it holds `balance` tokens and returns the token.
+    fn unregister(balance: Balance, force: Option<bool>) -> FungibleToken {
+        let owner: AccountId = "owner.near".parse().unwrap();
+        testing_env!(VMContextBuilder::new()
+            .predecessor_account_id(owner.clone())
+            .attached_deposit(NearToken::from_yoctonear(1))
+            .build());
+        let mut token = FungibleToken::new(b"t".to_vec());
+        token.internal_register_account(&owner);
+        token.internal_deposit(&owner, balance);
+
+        assert!(token.storage_unregister(force));
+        token
+    }
+
+    #[test]
+    fn forced_unregister_emits_burn_event() {
+        let token = unregister(100, Some(true));
+
+        assert_eq!(token.total_supply, 0);
+        assert_eq!(
+            get_logs(),
+            [
+                r#"EVENT_JSON:{"standard":"nep141","version":"1.0.0","event":"ft_burn","data":[{"owner_id":"owner.near","amount":"100"}]}"#
+            ]
+        );
+    }
+
+    #[test]
+    fn unregister_without_balance_emits_no_event() {
+        unregister(0, None);
+
+        assert!(get_logs().is_empty());
     }
 }
