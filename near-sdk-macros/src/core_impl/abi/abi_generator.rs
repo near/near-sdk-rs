@@ -1,6 +1,6 @@
-use proc_macro2::TokenStream as TokenStream2;
+use proc_macro2::{Group, Ident, TokenStream as TokenStream2, TokenTree};
 use quote::{format_ident, quote};
-use syn::{Attribute, Expr, Lit::Str, Meta::NameValue, MetaNameValue, Type, parse_quote};
+use syn::{Attribute, Expr, Generics, Lit::Str, Meta::NameValue, MetaNameValue, Type, parse_quote};
 
 use crate::core_impl::{
     BindgenArgType, CallbackBindgenArgType, ImplItemMethodInfo, ItemImplInfo, MethodKind,
@@ -180,7 +180,7 @@ impl ImplItemMethodInfo {
 
         let result = self.abi_result_tokens();
 
-        quote! {
+        let abi_function = quote! {
              ::near_sdk::__private::AbiFunction {
                  name: ::std::string::String::from(#function_name_str),
                  doc: #function_doc,
@@ -191,7 +191,9 @@ impl ImplItemMethodInfo {
                  callbacks_vec: #callback_vec,
                  result: #result
              }
-        }
+        };
+        // The struct is built outside of the method, where the method's lifetimes aren't declared.
+        make_lifetimes_static(abi_function, &attr_signature_info.original_sig.generics)
     }
 
     fn abi_result_tokens(&self) -> TokenStream2 {
@@ -223,6 +225,33 @@ impl ImplItemMethodInfo {
             View(view_method) => some_abi_type(&view_method.result_serializer),
         }
     }
+}
+
+/// Replaces the lifetimes declared in `generics` with `'static`.
+fn make_lifetimes_static(tokens: TokenStream2, generics: &Generics) -> TokenStream2 {
+    let mut after_apostrophe = false;
+    tokens
+        .into_iter()
+        .map(|token| {
+            // A lifetime is an apostrophe followed by an identifier.
+            let is_lifetime = after_apostrophe;
+            after_apostrophe = matches!(&token, TokenTree::Punct(punct) if punct.as_char() == '\'');
+            match token {
+                TokenTree::Ident(ident)
+                    if is_lifetime && generics.lifetimes().any(|l| l.lifetime.ident == ident) =>
+                {
+                    Ident::new("static", ident.span()).into()
+                }
+                TokenTree::Group(group) => {
+                    let stream = make_lifetimes_static(group.stream(), generics);
+                    let mut new_group = Group::new(group.delimiter(), stream);
+                    new_group.set_span(group.span());
+                    new_group.into()
+                }
+                token => token,
+            }
+        })
+        .collect()
 }
 
 fn generate_schema(ty: &Type, serializer_type: &SerializerType) -> TokenStream2 {
@@ -379,6 +408,32 @@ mod tests {
         let impl_type: Type = syn::parse_str("Test").unwrap();
         let mut method = parse_quote! {
             pub fn method() { }
+        };
+        let method_info = ImplItemMethodInfo::new(&mut method, None, impl_type).unwrap().unwrap();
+        let actual = method_info.abi_struct();
+
+        local_insta_assert_snapshot!(pretty_print_fn_body_syn_str(actual));
+    }
+
+    #[test]
+    fn test_generate_abi_method_lifetimes() {
+        let impl_type: Type = syn::parse_str("Test").unwrap();
+        let mut method = parse_quote! {
+            pub fn method<'a, 'b>(&self, x: &'a [Cow<'b, str>; 2]) -> Option<(&'a u32, Cow<'b, str>)> { }
+        };
+        let method_info = ImplItemMethodInfo::new(&mut method, None, impl_type).unwrap().unwrap();
+        let actual = method_info.abi_struct();
+
+        local_insta_assert_snapshot!(pretty_print_fn_body_syn_str(actual));
+    }
+
+    #[test]
+    fn test_generate_abi_method_lifetimes_fallible_borsh() {
+        let impl_type: Type = syn::parse_str("Test").unwrap();
+        let mut method = parse_quote! {
+            #[handle_result]
+            #[result_serializer(borsh)]
+            pub fn method<'a>(&'a self) -> Result<Cow<'a, str>, Error> { }
         };
         let method_info = ImplItemMethodInfo::new(&mut method, None, impl_type).unwrap().unwrap();
         let actual = method_info.abi_struct();
