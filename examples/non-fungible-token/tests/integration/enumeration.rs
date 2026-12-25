@@ -120,6 +120,7 @@ async fn test_enum_nft_tokens_for_owner() -> anyhow::Result<()> {
         ((alice.account_id(), Some(2), None), vec!["2", "3"]),
         ((alice.account_id(), Some(1), Some(1)), vec!["1"]),
         ((alice.account_id(), None, Some(3)), vec!["0", "1", "2"]),
+        ((alice.account_id(), Some(4), None), vec![]),
     ];
 
     for ((account_id, from_index, limit), listed) in cases {
