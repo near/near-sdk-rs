@@ -132,6 +132,10 @@
 //! that its records can never be removed.
 use borsh::BorshSerialize;
 
+// Only the module docs link to these.
+#[cfg(doc)]
+use crate::store::{ClearableStore, IterableMap, LookupMap, LookupSet, UnorderedMap, Vector};
+
 use crate::{IntoStorageKey, env};
 
 /// Construct a collection, or a struct holding collections, from a prefix derived by its parent.
