@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.33.1](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.33.0...near-sdk-v5.33.1) - 2026-12-25
+
+### Other
+
+- *(store)* fix broken links in the `nested` module docs on Rust 1.101 ([#1743](https://github.com/near/near-sdk-rs/pull/1743))
+
 ## [5.33.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.32.1...near-sdk-v5.33.0) - 2026-12-18
 
 ### Added
