@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.33.1](https://github.com/near/near-sdk-rs/compare/near-contract-standards-v5.33.0...near-contract-standards-v5.33.1) - 2026-12-25
+
+### Fixed
+
+- *(nft)* return an empty page from `nft_tokens_for_owner` at the end of the list ([#1742](https://github.com/near/near-sdk-rs/pull/1742))
+- *(ft)* emit ft_burn when storage_unregister burns a balance ([#1740](https://github.com/near/near-sdk-rs/pull/1740))
+
 ## [5.33.0](https://github.com/near/near-sdk-rs/compare/near-contract-standards-v5.32.1...near-contract-standards-v5.33.0) - 2026-12-18
 
 ### Fixed
