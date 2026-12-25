@@ -82,7 +82,7 @@ impl NonFungibleTokenEnumeration for NonFungibleToken {
         require!(limit != 0, "Cannot provide limit of 0.");
         let start_index: u128 = from_index.map(From::from).unwrap_or_default();
         require!(
-            token_set.len() as u128 > start_index,
+            token_set.len() as u128 >= start_index,
             "Out of bounds, please use a smaller from_index."
         );
         token_set
@@ -91,5 +91,40 @@ impl NonFungibleTokenEnumeration for NonFungibleToken {
             .take(limit)
             .map(|token_id| self.enum_get_token(account_id.clone(), token_id))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use near_sdk::test_utils::{VMContextBuilder, accounts};
+    use near_sdk::testing_env;
+
+    fn setup() -> NonFungibleToken {
+        testing_env!(VMContextBuilder::new().build());
+        let mut nft = NonFungibleToken::new(
+            b"o".to_vec(),
+            accounts(0),
+            None::<Vec<u8>>,
+            Some(b"e".to_vec()),
+            None::<Vec<u8>>,
+        );
+        for id in ["0", "1"] {
+            nft.internal_mint_with_refund(id.to_string(), accounts(0), None, None);
+        }
+        nft
+    }
+
+    #[test]
+    fn page_after_the_last_token_is_empty() {
+        let nft = setup();
+        assert!(nft.nft_tokens(Some(U128(2)), Some(2)).is_empty());
+        assert!(nft.nft_tokens_for_owner(accounts(0), Some(U128(2)), Some(2)).is_empty());
+    }
+
+    #[test]
+    #[should_panic(expected = "Out of bounds, please use a smaller from_index.")]
+    fn from_index_past_the_owners_tokens_panics() {
+        setup().nft_tokens_for_owner(accounts(0), Some(U128(3)), None);
     }
 }
