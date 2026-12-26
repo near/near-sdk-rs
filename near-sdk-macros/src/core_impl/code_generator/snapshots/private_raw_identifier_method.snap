@@ -1,0 +1,20 @@
+---
+source: near-sdk-macros/src/core_impl/code_generator/item_impl_info.rs
+expression: pretty_print_syn_str(&actual).unwrap()
+---
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn r#move() {
+    ::near_sdk::env::setup_panic_hook();
+    if ::near_sdk::env::current_account_id() != ::near_sdk::env::predecessor_account_id()
+    {
+        ::near_sdk::env::panic_str("Method move is private");
+    }
+    if ::near_sdk::env::attached_deposit().as_yoctonear() != 0 {
+        ::near_sdk::env::panic_str("Method move doesn't accept deposit");
+    }
+    let mut contract = <Hello as ::near_sdk::state::ContractState>::state_read()
+        .unwrap_or_default();
+    Hello::r#move(&mut contract);
+    <Hello as ::near_sdk::state::ContractState>::__near_state_write_and_drop(contract);
+}
