@@ -13,7 +13,12 @@ pub fn generate(i: &ItemImplInfo) -> TokenStream2 {
         return TokenStream2::new();
     }
 
-    let functions: Vec<TokenStream2> = i.methods.iter().map(|m| m.abi_struct()).collect();
+    let functions = i.methods.iter().map(|m| {
+        let cfgs =
+            m.attr_signature_info.non_bindgen_attrs.iter().filter(|a| a.path().is_ident("cfg"));
+        let function = m.abi_struct();
+        quote! { #(#cfgs)* #function }
+    });
     let first_function_name = &i.methods[0].attr_signature_info.ident;
     let near_abi_symbol = format_ident!("__near_abi_{}", first_function_name);
     quote! {
