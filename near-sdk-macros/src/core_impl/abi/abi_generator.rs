@@ -1,6 +1,10 @@
 use proc_macro2::{Group, Ident, TokenStream as TokenStream2, TokenTree};
 use quote::{format_ident, quote};
-use syn::{Attribute, Expr, Generics, Lit::Str, Meta::NameValue, MetaNameValue, Type, parse_quote};
+use syn::punctuated::Punctuated;
+use syn::{
+    Attribute, Expr, Generics, Lit::Str, Meta, Meta::NameValue, MetaNameValue, Token, Type,
+    parse_quote,
+};
 
 use crate::core_impl::{
     BindgenArgType, CallbackBindgenArgType, ImplItemMethodInfo, ItemImplInfo, MethodKind,
@@ -13,7 +17,15 @@ pub fn generate(i: &ItemImplInfo) -> TokenStream2 {
         return TokenStream2::new();
     }
 
-    let functions: Vec<TokenStream2> = i.methods.iter().map(|m| m.abi_struct()).collect();
+    let functions = i.methods.iter().map(|m| {
+        let cfgs = m
+            .attr_signature_info
+            .non_bindgen_attrs
+            .iter()
+            .filter(|a| a.path().is_ident("cfg") && applies_to_abi(&a.meta));
+        let function = m.abi_struct();
+        quote! { #(#cfgs)* #function }
+    });
     let first_function_name = &i.methods[0].attr_signature_info.ident;
     let near_abi_symbol = format_ident!("__near_abi_{}", first_function_name);
     quote! {
@@ -37,6 +49,19 @@ pub fn generate(i: &ItemImplInfo) -> TokenStream2 {
                 (data.as_ptr(), data.len())
             }
         };
+    }
+}
+
+/// The ABI comes from a separate native dev build. Features apply to it too, and `--abi-features`
+/// of `cargo near` changes them on purpose. `near`, `target_arch` or `debug_assertions` differ from
+/// the Wasm build, so they must not remove an ABI entry.
+fn applies_to_abi(cfg: &Meta) -> bool {
+    match cfg {
+        Meta::Path(name) => name.is_ident("test"),
+        Meta::NameValue(pair) => pair.path.is_ident("feature"),
+        Meta::List(list) => list
+            .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+            .is_ok_and(|inner| inner.iter().all(applies_to_abi)),
     }
 }
 
