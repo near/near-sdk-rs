@@ -96,7 +96,6 @@ pub enum MockAction {
         state_init: crate::state_init::StateInit,
         amount: NearToken,
     },
-    #[cfg(feature = "deterministic-account-ids")]
     SetRefundTo {
         receipt_index: ReceiptIndex,
         refund_to_account_id: AccountId,
@@ -149,7 +148,6 @@ impl MockAction {
             MockAction::YieldResume { .. } => None,
             #[cfg(feature = "deterministic-account-ids")]
             MockAction::DeterministicStateInit { receipt_index, .. } => Some(*receipt_index),
-            #[cfg(feature = "deterministic-account-ids")]
             MockAction::SetRefundTo { receipt_index, .. } => Some(*receipt_index),
             MockAction::TransferToGasKey { receipt_index, .. } => Some(*receipt_index),
             MockAction::AddGasKeyWithFullAccess { receipt_index, .. } => Some(*receipt_index),
@@ -255,7 +253,6 @@ impl From<LogicMockAction> for MockAction {
                 Self::YieldCreate { data_id, receiver_id, yield_id }
             }
             LogicMockAction::YieldResume { data, data_id } => Self::YieldResume { data, data_id },
-            #[cfg(feature = "deterministic-account-ids")]
             LogicMockAction::SetRefundTo { receipt_index, refund_to } => {
                 Self::SetRefundTo { receipt_index, refund_to_account_id: refund_to }
             }
@@ -268,8 +265,7 @@ impl From<LogicMockAction> for MockAction {
                 }
             }
             #[cfg(not(feature = "deterministic-account-ids"))]
-            LogicMockAction::DeterministicStateInit { .. }
-            | LogicMockAction::SetRefundTo { .. } => {
+            LogicMockAction::DeterministicStateInit { .. } => {
                 panic!(
                     "Deterministic AccountIds functionality requires the 'deterministic-account-ids' feature flag"
                 )

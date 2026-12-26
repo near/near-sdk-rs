@@ -1,22 +1,28 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 
 use super::Tree;
-use crate::store::lookup_map as lm;
+use crate::store::{
+    key::{NestableToKey, ToKey},
+    lookup_map as lm,
+    nested::{NestedSdkStore, NestedSdkStoreWithParam},
+};
 
 /// A view into a single entry in the map, which can be vacant or occupied.
-pub enum Entry<'a, K: 'a, V: 'a>
+pub enum Entry<'a, K: 'a, V: 'a, H: 'a>
 where
     K: BorshSerialize,
+    H: ToKey,
 {
     Occupied(OccupiedEntry<'a, K, V>),
-    Vacant(VacantEntry<'a, K, V>),
+    Vacant(VacantEntry<'a, K, V, H>),
 }
 
-impl<'a, K, V> Entry<'a, K, V>
+impl<'a, K, V, H> Entry<'a, K, V, H>
 where
     K: BorshSerialize,
+    H: ToKey,
 {
-    pub(super) fn new(lm_entry: lm::Entry<'a, K, V>, keys: &'a mut Tree<K>) -> Self {
+    pub(super) fn new(lm_entry: lm::Entry<'a, K, V, H>, keys: &'a mut Tree<K>) -> Self {
         match lm_entry {
             lm::Entry::Occupied(value_entry) => Self::Occupied(OccupiedEntry { value_entry, keys }),
             lm::Entry::Vacant(value_entry) => Self::Vacant(VacantEntry { value_entry, keys }),
@@ -24,9 +30,10 @@ where
     }
 }
 
-impl<'a, K, V> Entry<'a, K, V>
+impl<'a, K, V, H> Entry<'a, K, V, H>
 where
     K: BorshSerialize,
+    H: ToKey,
 {
     /// Returns a reference to this entry's key.
     ///
@@ -46,9 +53,10 @@ where
     }
 }
 
-impl<'a, K, V> Entry<'a, K, V>
+impl<'a, K, V, H> Entry<'a, K, V, H>
 where
     K: BorshSerialize + BorshDeserialize + Clone + Ord,
+    H: ToKey,
 {
     /// Ensures a value is in the entry by inserting the default if empty, and returns
     /// a mutable reference to the value in the entry.
@@ -116,6 +124,106 @@ where
             Self::Vacant(entry) => {
                 let value = default(entry.key());
                 entry.insert(value)
+            }
+        }
+    }
+
+    /// Ensures a value is in the entry by creating a nested collection with a derived prefix if
+    /// empty, and returns a mutable reference to the value in the entry.
+    ///
+    /// The child's prefix is based on the [`NestableToKey::nested_prefix`] implementation:
+    /// `base_prefix + b"c" + b"n" + nestable_to_key_hasher(borsh(key))`.
+    /// The `b"c"` namespace sits next to the values map (`b"v"`) and the tree nodes (`b"n"`), so children
+    /// can never meet the map's own records whatever hasher the map uses. See
+    /// [`store::nested`](crate::store::nested) for the layout, the cost, and how to remove a
+    /// nested value safely.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use near_sdk::store::key::PrefixedSha256;
+    /// use near_sdk::store::{IterableSet, TreeMap};
+    ///
+    /// let mut map: TreeMap<u32, IterableSet<String, PrefixedSha256>, PrefixedSha256> =
+    ///     TreeMap::with_hasher(b"m");
+    /// map.entry(1).or_insert_nested().insert("a".to_string());
+    /// map.entry(1).or_insert_nested().insert("b".to_string());
+    /// assert_eq!(map[&1].len(), 2);
+    /// assert_eq!(map.len(), 1);
+    /// ```
+    pub fn or_insert_nested(self) -> &'a mut V
+    where
+        V: NestedSdkStore,
+        H: NestableToKey,
+    {
+        match self {
+            Self::Occupied(entry) => entry.into_mut(),
+            Self::Vacant(entry) => {
+                let prefix = H::nested_prefix(entry.children_prefix(), entry.key());
+                entry.insert(V::new_nested(prefix))
+            }
+        }
+    }
+
+    /// Ensures a value is in the entry by creating a nested value from a derived prefix and
+    /// `param` if empty, and returns a mutable reference to the value in the entry.
+    ///
+    /// Use this instead of [`or_insert_nested`](Self::or_insert_nested) when the value cannot be
+    /// built from a prefix alone, for example a struct with an owner field. The prefix is derived
+    /// exactly as in `or_insert_nested`.
+    ///
+    /// `param` is used only when the entry is vacant. If the key already holds a value, that
+    /// value is returned unchanged and `param` is ignored, so do not assume the returned value
+    /// was built from the `param` you passed.
+    ///
+    /// `param` only initializes plain fields. It never takes part in a storage key; see the
+    /// contract on [`NestedSdkStoreWithParam`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use near_sdk::store::key::PrefixedSha256;
+    /// use near_sdk::store::{IterableSet, TreeMap};
+    /// use near_sdk::store::nested::NestedSdkStoreWithParam;
+    /// use near_sdk::borsh::{BorshSerialize, BorshDeserialize};
+    ///
+    /// #[derive(BorshDeserialize, BorshSerialize)]
+    /// struct Account {
+    ///     owner: String,
+    ///     keys: IterableSet<u32, PrefixedSha256>,
+    /// }
+    ///
+    /// impl NestedSdkStoreWithParam for Account {
+    ///     type Param = str;
+    ///
+    ///     fn new_nested_with_param(prefix: Vec<u8>, param: &str) -> Self {
+    ///         Self {
+    ///             owner: param.to_string(),
+    ///             keys: IterableSet::with_hasher([prefix.as_slice(), &[0]].concat()),
+    ///         }
+    ///     }
+    ///
+    /// }
+    ///
+    /// let mut map: TreeMap<u32, Account, PrefixedSha256> = TreeMap::with_hasher(b"m");
+    /// map.entry(1).or_insert_nested_with_param("alice").keys.insert(7);
+    /// // The entry exists now, so the parameter is ignored.
+    /// map.entry(1).or_insert_nested_with_param("bob").keys.insert(8);
+    /// assert_eq!(map.len(), 1);
+    /// assert_eq!(map[&1].owner, "alice");
+    /// assert_eq!(map[&1].keys.len(), 2);
+    /// ```
+    pub fn or_insert_nested_with_param(self, param: &V::Param) -> &'a mut V
+    where
+        V: NestedSdkStoreWithParam,
+        H: NestableToKey,
+    {
+        match self {
+            Entry::Occupied(e) => e.into_mut(),
+            Entry::Vacant(e) => {
+                // child prefix: `base + b"c" + b"n" + nestable_to_key_hasher(borsh(key))`
+                let prefix = H::nested_prefix(e.children_prefix(), e.key());
+                e.insert(V::new_nested_with_param(prefix, param))
             }
         }
     }
@@ -345,22 +453,30 @@ where
 
 /// View into a vacant entry in a [`TreeMap`](super::TreeMap).
 /// This is part of the [`Entry`] enum.
-pub struct VacantEntry<'a, K, V>
+pub struct VacantEntry<'a, K, V, H>
 where
     K: BorshSerialize,
+    H: ToKey,
 {
-    value_entry: lm::VacantEntry<'a, K, V>,
+    value_entry: lm::VacantEntry<'a, K, V, H>,
     keys: &'a mut Tree<K>,
 }
 
-impl<'a, K, V> VacantEntry<'a, K, V>
+impl<'a, K, V, H> VacantEntry<'a, K, V, H>
 where
     K: BorshSerialize,
+    H: ToKey,
 {
     /// Gets a reference to the key that would be used when inserting a value
     /// through the `VacantEntry`.
     pub fn key(&self) -> &K {
         self.value_entry.key()
+    }
+
+    /// The namespace nested values are derived under: the map's base prefix followed by `b"c"`.
+    /// The values map lives under `base + b"v"`, so the base is that prefix minus its last byte.
+    pub(crate) fn children_prefix(&self) -> Vec<u8> {
+        crate::store::nested::prefix_replace_last_with(self.value_entry.prefix(), b'c')
     }
 
     /// Take ownership of the key.

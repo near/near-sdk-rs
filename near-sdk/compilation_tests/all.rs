@@ -14,8 +14,8 @@ fn compilation_tests() {
     t.pass("compilation_tests/init_function.rs");
     t.pass("compilation_tests/init_ignore_state.rs");
     t.pass("compilation_tests/no_default.rs");
-    // TODO: unignore upon resolution of https://github.com/near/near-sdk-rs/issues/1211
-    // t.pass("compilation_tests/lifetime_method_result.rs");
+    t.pass("compilation_tests/contract_state_no_borsh.rs");
+    t.pass("compilation_tests/lifetime_method_result.rs");
     t.pass("compilation_tests/lifetime_method.rs");
     t.pass("compilation_tests/cond_compilation.rs");
     t.compile_fail("compilation_tests/payable_view.rs");
@@ -43,6 +43,17 @@ fn compilation_tests() {
     t.compile_fail("compilation_tests/contract_metadata_fn_name.rs");
     t.pass("compilation_tests/contract_metadata_bindgen.rs");
     t.pass("compilation_tests/types.rs");
+    t.compile_fail("compilation_tests/state_exists_deprecated.rs");
     t.compile_fail("compilation_tests/nested_near_error.rs");
     t.pass("compilation_tests/allow_attr_forwarding.rs");
+    t.pass("compilation_tests/external_call.rs");
+    t.compile_fail("compilation_tests/external_call_private.rs");
+    t.compile_fail("compilation_tests/external_call_callback.rs");
+    t.compile_fail("compilation_tests/external_call_ext_contract.rs");
+    t.compile_fail("compilation_tests/external_call_no_ext.rs");
+    t.compile_fail("compilation_tests/external_call_init.rs");
+    t.compile_fail("compilation_tests/external_call_init_ignore_state.rs");
+    t.compile_fail("compilation_tests/external_call_not_pub.rs");
+    t.compile_fail("compilation_tests/toolchain_symbol_name.rs");
+    t.pass("compilation_tests/toolchain_symbol_allowed.rs");
 }

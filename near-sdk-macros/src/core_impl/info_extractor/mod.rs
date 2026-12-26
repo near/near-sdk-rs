@@ -12,6 +12,8 @@ pub use handle_result_attr::HandleResultAttr;
 mod attr_sig_info;
 pub use attr_sig_info::AttrSigInfo;
 
+mod export_name;
+
 mod impl_item_method_info;
 pub use impl_item_method_info::ImplItemMethodInfo;
 
@@ -27,6 +29,12 @@ mod init_attr;
 pub use init_attr::InitAttr;
 
 mod visitor;
+
+mod external_call;
+pub use external_call::{
+    check_external_call_method, check_external_call_visibility, check_not_called,
+    is_external_call_method,
+};
 
 pub use item_impl_info::ItemImplInfo;
 

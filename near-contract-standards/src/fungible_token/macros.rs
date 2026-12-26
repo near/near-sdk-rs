@@ -88,7 +88,7 @@ macro_rules! impl_fungible_token_storage {
             }
 
             #[payable]
-            fn storage_withdraw(&mut self, amount: Option<U128>) -> StorageBalance {
+            fn storage_withdraw(&mut self, amount: Option<near_sdk::NearToken>) -> StorageBalance {
                 self.$token.storage_withdraw(amount)
             }
 
@@ -112,4 +112,18 @@ macro_rules! impl_fungible_token_storage {
             }
         }
     };
+}
+
+#[cfg(test)]
+#[allow(deprecated, dead_code)]
+mod tests {
+    use near_sdk::{AccountId, PanicOnDefault, near};
+
+    #[near(contract_state)]
+    #[derive(PanicOnDefault)]
+    struct Contract {
+        token: crate::fungible_token::FungibleToken,
+    }
+
+    crate::impl_fungible_token_storage!(Contract, token);
 }

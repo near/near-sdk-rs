@@ -251,19 +251,13 @@ enum PromiseSingleSubtype {
 
 struct PromiseSingle {
     pub subtype: PromiseSingleSubtype,
-    #[cfg(feature = "deterministic-account-ids")]
     pub refund_to: Option<AccountId>,
     pub actions: Vec<PromiseAction>,
 }
 
 impl PromiseSingle {
     pub const fn new(subtype: PromiseSingleSubtype) -> Self {
-        Self {
-            subtype,
-            #[cfg(feature = "deterministic-account-ids")]
-            refund_to: None,
-            actions: Vec::new(),
-        }
+        Self { subtype, refund_to: None, actions: Vec::new() }
     }
 
     pub fn construct_recursively(&mut self) -> PromiseIndex {
@@ -281,7 +275,6 @@ impl PromiseSingle {
             PromiseSingleSubtype::Yielded(promise_index) => *promise_index,
         };
 
-        #[cfg(feature = "deterministic-account-ids")]
         if let Some(refund_to) = self.refund_to.take() {
             crate::env::promise_set_refund_to(promise_index, &refund_to);
         }
@@ -495,9 +488,7 @@ impl Promise {
 
     /// Set a different [`AccountId`] instead of current one to which refunds
     /// should go for all failed (e.g. [function_call](Promise::function_call_weight))
-    /// or unused (e.g. [state_init](Promise::state_init)) deposits in
-    /// the created receipt.
-    #[cfg(feature = "deterministic-account-ids")]
+    /// or unused (e.g. from state initialization) deposits in the created receipt.
     pub fn refund_to(mut self, account_id: impl Into<AccountId>) -> Self {
         let PromiseSubtype::Single(promise) = &mut self.subtype else {
             crate::env::panic_str("Cannot set refund account for a joint promise.");
@@ -630,11 +621,10 @@ impl Promise {
     ///
     /// # Examples
     ///
-    /// A factory that validates locally supported state-init versions before scheduling an
-    /// action, taking the original bytes as a base64 JSON argument. Invalid input is rejected
-    /// before constructing a promise. To also accept versions this SDK predates, validate with
-    /// [`env::universal_state_init_to_account_id`](crate::env::universal_state_init_to_account_id)
-    /// instead, which asks the host.
+    /// A factory that validates the state init it is handed before scheduling an action, taking
+    /// the original bytes as a base64 JSON argument. Invalid input is rejected before
+    /// constructing a promise. In a contract, `try_derive_account_id` asks the host, so this also
+    /// accepts state-init versions this SDK predates.
     ///
     /// ```no_run
     /// use near_sdk::universal_state_init::RawStateInit;
@@ -704,6 +694,10 @@ impl Promise {
     /// A low-level interface for making a function call to the account that this promise acts on.
     /// unlike [`Promise::function_call`], this function accepts a weight to use relative unused gas
     /// on this function call at the end of the scheduling method execution.
+    ///
+    /// In an external contract call's `__external_call` the weight is ignored and the call gets
+    /// only `gas`, which must then be nonzero.
+    ///
     /// Uses low-level [`crate::env::promise_batch_action_function_call_weight`]
     pub fn function_call_weight(
         self,
@@ -1332,7 +1326,7 @@ impl ConcurrentPromises {
 mod tests {
     use crate::mock::MockAction;
     use crate::test_utils::get_created_receipts;
-    use crate::test_utils::test_env::{alice, bob};
+    use crate::test_utils::test_env::{alice, bob, carol};
     use crate::{
         AccountId, Allowance, NearToken, Promise, PublicKey, test_utils::VMContextBuilder,
         testing_env,
@@ -2155,5 +2149,28 @@ mod tests {
             unknown.resume(b"payload").is_err(),
             "resuming an unknown yield id should return Err(ResumeError)"
         );
+    }
+
+    #[test]
+    fn test_refund_to() {
+        testing_env!(
+            VMContextBuilder::new()
+                .signer_account_id(alice())
+                .refund_to_account_id(carol())
+                .build()
+        );
+        assert_eq!(crate::env::refund_to_account_id(), carol());
+
+        Promise::new(alice()).transfer(NearToken::from_yoctonear(1000)).refund_to(carol()).detach();
+
+        let receipts = get_created_receipts();
+        assert_eq!(receipts.len(), 1);
+        assert!(matches!(
+            receipts[0].actions.as_slice(),
+            [
+                MockAction::SetRefundTo { refund_to_account_id, .. },
+                MockAction::Transfer { deposit, .. }
+            ] if *refund_to_account_id == carol() && *deposit == NearToken::from_yoctonear(1000)
+        ));
     }
 }

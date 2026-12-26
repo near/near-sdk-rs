@@ -142,3 +142,28 @@ fn promise_targets_the_id_of_the_bytes_it_sends() {
     }
     assert_eq!(receipts[0].receiver_id.as_str(), KEY_ONLY_ID);
 }
+
+#[test]
+fn universal_state_init_can_set_a_refund_recipient() {
+    let refund_to: near_sdk::AccountId = "refund.near".parse().unwrap();
+    testing_env!(VMContextBuilder::new().refund_to_account_id(refund_to.clone()).build());
+
+    let raw = key_only();
+    let expected_bytes = raw.0.clone();
+    let deposit = NearToken::from_millinear(10);
+    Promise::new(KEY_ONLY_ID.parse().unwrap())
+        .universal_state_init(raw, deposit)
+        .refund_to(env::refund_to_account_id())
+        .detach();
+
+    let receipts = get_created_receipts();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0].receiver_id.as_str(), KEY_ONLY_ID);
+    assert!(matches!(
+        receipts[0].actions.as_slice(),
+        [
+            MockAction::SetRefundTo { refund_to_account_id, .. },
+            MockAction::UniversalStateInit { state_init, amount, .. }
+        ] if *refund_to_account_id == refund_to && *state_init == expected_bytes && *amount == deposit
+    ));
+}

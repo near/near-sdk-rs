@@ -9,6 +9,7 @@ use near_sdk_macros::near;
 use once_cell::unsync::OnceCell;
 
 use super::ERR_NOT_EXIST;
+use crate::store::clearable::ClearableStore;
 use crate::store::key::{Identity, ToKey};
 use crate::utils::{EntryState, StableMap};
 use crate::{CacheEntry, IntoStorageKey, env};
@@ -84,10 +85,10 @@ where
     V: BorshSerialize,
     H: ToKey,
 {
-    prefix: Box<[u8]>,
+    pub(crate) prefix: Box<[u8]>,
     /// Cache for loads and intermediate changes to the underlying vector.
-    /// The cached entries are wrapped in a [`Box`] to avoid existing pointers from being
-    /// invalidated.
+    /// Each cached entry has its own heap allocation (see `StableMap`), so references to it stay
+    /// valid while other entries are inserted.
     #[borsh(skip, bound(deserialize = ""))] // removes `core::default::Default` from `K`/`V`
     cache: StableMap<K, EntryAndHash<V, H::KeyType>>,
 }
@@ -259,9 +260,51 @@ where
         K: Borrow<Q>,
         Q: BorshSerialize + ToOwned<Owned = K>,
     {
-        let prefix = &self.prefix;
+        let Self { prefix, cache, .. } = self;
+
+        Self::get_mut_inner_split(prefix, cache, k)
+    }
+
+    pub(self) fn get_mut_inner_split<'a, 'b, Q: ?Sized>(
+        prefix: &'a [u8],
+        cache: &'a mut StableMap<K, EntryAndHash<V, H::KeyType>>,
+        k: &'b Q,
+    ) -> &'a mut CacheEntry<V>
+    where
+        K: BorshSerialize + Borrow<Q>,
+        V: BorshSerialize,
+        Q: BorshSerialize + ToOwned<Owned = K>,
+    {
         //* ToOwned bound, which forces a clone, is required to be able to keep the key in the cache
-        let entry = self.cache.get_mut(k.to_owned());
+        let entry = cache.get_mut(k.to_owned());
+        Self::load_entry(prefix, k, entry)
+    }
+
+    /// Like [`Self::get_mut_inner`], but returns `None` if this key's cache entry was already
+    /// returned in the same `round`. See [`StableMap::get_mut_once`].
+    pub(crate) fn get_mut_inner_once<Q: ?Sized>(
+        &mut self,
+        k: &Q,
+        round: u32,
+    ) -> Option<&mut CacheEntry<V>>
+    where
+        K: Borrow<Q>,
+        Q: BorshSerialize + ToOwned<Owned = K>,
+    {
+        let entry = self.cache.get_mut_once(k.to_owned(), round)?;
+        Some(Self::load_entry(&self.prefix, k, entry))
+    }
+
+    /// Loads the value for `k` into its cache entry, if it isn't cached yet.
+    fn load_entry<'e, Q: ?Sized>(
+        prefix: &[u8],
+        k: &Q,
+        entry: &'e mut EntryAndHash<V, H::KeyType>,
+    ) -> &'e mut CacheEntry<V>
+    where
+        K: Borrow<Q>,
+        Q: BorshSerialize,
+    {
         entry.value.get_or_init(|| {
             let (key, value) = Self::load_element(prefix, k);
             let _ = entry.hash.set(key);
@@ -387,6 +430,57 @@ where
         self.get_mut_inner(k).replace(None)
     }
 
+    /// Removes a key from the map after deleting every record the nested value owns. Returns
+    /// whether the key was present.
+    ///
+    /// Use this instead of [`remove`](Self::remove) for values that hold storage. A plain
+    /// `remove` only drops the map's own record; the value's records stay in storage, and
+    /// because nested prefixes are derived from the key, the next `or_insert_nested` under the
+    /// same key finds them again. See [`ClearableStore`] for the cost of clearing.
+    ///
+    /// `remove_nested` clears one level. If the value is itself a collection of nested collections,
+    /// those are dropped, not cleared, and their records return on the next `or_insert_nested`
+    /// under the same key. See the contract on [`ClearableStore`] for the recommended depth and the
+    /// struct-based way to clear deeper.
+    ///
+    /// The key may be any borrowed form of the map's key type, but
+    /// [`BorshSerialize`] and [`ToOwned<Owned = K>`](ToOwned) on the borrowed form *must* match
+    /// those for the key type.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use near_sdk::store::key::PrefixedSha256;
+    /// use near_sdk::store::{IterableSet, LookupMap};
+    ///
+    /// let mut map: LookupMap<u32, IterableSet<String, PrefixedSha256>, PrefixedSha256> =
+    ///     LookupMap::with_hasher(b"m");
+    /// map.entry(1).or_insert_nested().insert("a".to_string());
+    /// map.entry(1).or_insert_nested().insert("b".to_string());
+    /// assert_eq!(map[&1].len(), 2);
+    ///
+    /// assert!(map.remove_nested(&1));
+    /// assert!(!map.contains_key(&1));
+    /// assert!(!map.remove_nested(&1));
+    ///
+    /// // The same key starts empty again.
+    /// assert_eq!(map.entry(1).or_insert_nested().len(), 0);
+    /// ```
+    pub fn remove_nested<Q: ?Sized>(&mut self, k: &Q) -> bool
+    where
+        K: Borrow<Q>,
+        V: ClearableStore,
+        Q: BorshSerialize + ToOwned<Owned = K>,
+    {
+        match self.remove(k) {
+            Some(mut child) => {
+                child.clear();
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Gets the given key's corresponding entry in the map for in-place manipulation.
     /// ```
     /// use near_sdk::store::LookupMap;
@@ -403,17 +497,18 @@ where
     /// assert_eq!(count[&1], 1);
     /// assert_eq!(count.get(&8), None);
     /// ```
-    pub fn entry(&mut self, key: K) -> Entry<'_, K, V>
+    pub fn entry(&mut self, key: K) -> Entry<'_, K, V, H>
     where
         K: Clone,
     {
-        let entry = self.get_mut_inner(&key);
+        let Self { prefix, cache, .. } = self;
+        let entry = Self::get_mut_inner_split(prefix, cache, &key);
         if entry.value().is_some() {
             // Value exists in cache and is `Some`
             Entry::Occupied(OccupiedEntry { key, entry })
         } else {
             // Value exists in cache, but is `None`
-            Entry::Vacant(VacantEntry { key, entry })
+            Entry::Vacant(VacantEntry { key, entry, prefix, hasher: std::marker::PhantomData })
         }
     }
 }
@@ -424,12 +519,18 @@ where
     V: BorshSerialize,
     H: ToKey,
 {
+    /// Starts a new round of [`Self::get_mut_inner_once`] and returns its id. Ids are unique
+    /// across all maps until the counter wraps around.
+    pub(crate) fn begin_lending(&mut self) -> u32 {
+        StableMap::<K, EntryAndHash<V, H::KeyType>>::begin_lending()
+    }
+
     /// Flushes the intermediate values of the map before this is called when the structure is
     /// [`Drop`]ed. This will write all modified values to storage but keep all cached values
     /// in memory.
     pub fn flush(&mut self) {
         let mut buf = Vec::new();
-        for (k, v) in self.cache.inner().iter_mut() {
+        for (k, v) in self.cache.iter_mut() {
             if let Some(val) = v.value.get_mut()
                 && val.is_modified()
             {

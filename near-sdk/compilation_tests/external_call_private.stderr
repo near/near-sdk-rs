@@ -1,0 +1,5 @@
+error: `__external_call` can't be `#[private]`: an external call has no predecessor, so the check would abort every call. Authenticate the input instead.
+  --> compilation_tests/external_call_private.rs:12:12
+   |
+12 |     pub fn __external_call(&mut self) {}
+   |            ^^^^^^^^^^^^^^^

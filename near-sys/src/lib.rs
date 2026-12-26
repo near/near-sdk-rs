@@ -18,7 +18,6 @@ unsafe extern "C-unwind" {
     pub fn current_account_id(register_id: u64);
     #[cfg(feature = "deterministic-account-ids")]
     pub fn current_contract_code(register_id: u64) -> u64;
-    #[cfg(feature = "deterministic-account-ids")]
     pub fn refund_to_account_id(register_id: u64);
     pub fn signer_account_id(register_id: u64);
     pub fn signer_account_pk(register_id: u64);
@@ -120,7 +119,6 @@ unsafe extern "C-unwind" {
     // #######################
     // # Promise API actions #
     // #######################
-    #[cfg(feature = "deterministic-account-ids")]
     pub fn promise_set_refund_to(promise_index: u64, account_id_len: u64, account_id_ptr: u64);
     #[cfg(feature = "deterministic-account-ids")]
     pub fn promise_batch_action_state_init(

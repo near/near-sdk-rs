@@ -1,7 +1,8 @@
 use crate::ItemImplInfo;
 use crate::core_impl::ext::generate_ext_function_wrappers;
+use crate::core_impl::info_extractor::is_external_call_method;
 use proc_macro2::TokenStream as TokenStream2;
-use quote::ToTokens;
+use quote::{ToTokens, quote};
 use syn::{Ident, spanned::Spanned};
 
 impl ItemImplInfo {
@@ -9,7 +10,9 @@ impl ItemImplInfo {
     pub fn wrapper_code(&self) -> TokenStream2 {
         let mut res = TokenStream2::new();
         for method in &self.methods {
-            res.extend(method.method_wrapper());
+            // In a `const _`, the export adds no name that could shadow one in the module.
+            let wrapper = method.method_wrapper();
+            res.extend(quote! { const _: () = { #wrapper }; });
         }
         res
     }
@@ -18,7 +21,11 @@ impl ItemImplInfo {
         match syn::parse::<Ident>(self.ty.to_token_stream().into()) {
             Ok(n) => generate_ext_function_wrappers(
                 &n,
-                self.methods.iter().map(|m| &m.attr_signature_info),
+                self.methods
+                    .iter()
+                    .map(|m| &m.attr_signature_info)
+                    // A function call to `__external_call` always fails, so `ext()` offers none.
+                    .filter(|info| !is_external_call_method(info)),
             ),
             Err(e) => syn::Error::new(self.ty.span(), e).to_compile_error(),
         }
@@ -29,9 +36,30 @@ impl ItemImplInfo {
 #[cfg(test)]
 mod tests {
     use syn::{parse_quote, parse_str, Attribute, ImplItemFn, ItemFn, Type};
+    use crate::ItemImplInfo;
     use crate::core_impl::info_extractor::ImplItemMethodInfo;
     use crate::core_impl::utils::test_helpers::{local_insta_assert_snapshot, pretty_print_syn_str};
 
+
+    #[test]
+    fn exports_add_no_names_to_the_module() {
+        let mut item_impl: syn::ItemImpl = parse_quote! {
+            impl Hello {
+                #[init]
+                pub fn new() -> Self { Self {} }
+                pub fn view(&self) -> u64 { 0 }
+                #[private]
+                pub fn call(&mut self, #[callback_unwrap] x: u64, y: u64) { }
+                fn not_exported(&self) { }
+            }
+        };
+        let code = ItemImplInfo::new(&mut item_impl).unwrap().wrapper_code();
+        let items = syn::parse2::<syn::File>(code).unwrap().items;
+        assert_eq!(items.len(), 3);
+        for item in items {
+            assert!(matches!(item, syn::Item::Const(item) if item.ident == "_"));
+        }
+    }
 
     #[test]
     fn trait_implt() {

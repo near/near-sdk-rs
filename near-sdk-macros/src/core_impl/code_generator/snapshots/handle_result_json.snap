@@ -7,7 +7,13 @@ expression: pretty_print_syn_str(&actual).unwrap()
 pub extern "C" fn method() {
     ::near_sdk::env::setup_panic_hook();
     let contract = <Hello as ::near_sdk::state::ContractState>::state_read()
-        .unwrap_or_default();
+        .ok_or_else(|| {
+            ::std::mem::ManuallyDrop::new(<Hello as ::std::default::Default>::default())
+        });
+    let contract = match &contract {
+        Ok(state) => state,
+        Err(state) => &**state,
+    };
     let result = Hello::method(&contract);
     match result {
         ::std::result::Result::Ok(result) => {

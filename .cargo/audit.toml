@@ -9,4 +9,5 @@ ignore = [
     "RUSTSEC-2026-0391", # `zstd` < 0.14.3, `unit-testing` feature only, used in `near-primitives` for unrelated to near-sdk-rs `State*` structs
     "RUSTSEC-2026-0398", # `zstd-safe` < 8.2.0, same as RUSTSEC-2026-0391
     "RUSTSEC-2026-0403", # `zstd-safe` < 8.2.0, same as RUSTSEC-2026-0391
+    "RUSTSEC-2026-0620", # `curve25519-dalek` 4.1.3 via `ed25519-dalek` in `near-crypto` (`unit-testing`, `near-crypto-interop`, never wasm32); 4.1.x only builds the affected AVX-512 backend on nightly, and the fix is only in 5.1, which `near-crypto` 0.38 can't take
 ]

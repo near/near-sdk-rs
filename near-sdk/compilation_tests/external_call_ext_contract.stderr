@@ -1,0 +1,5 @@
+error: `__external_call` can't be called from a contract: only an external call runs it, and the runtime fails a function call to it with `ReservedMethodName`.
+ --> compilation_tests/external_call_ext_contract.rs:7:8
+  |
+7 |     fn __external_call(&mut self, payload: Vec<u8>);
+  |        ^^^^^^^^^^^^^^^

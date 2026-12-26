@@ -1,5 +1,5 @@
 use crate::core_impl::info_extractor::{ImplItemMethodInfo, SerializerType};
-use crate::core_impl::{MethodKind, ReturnKind};
+use crate::core_impl::{MethodKind, ReturnKind, utils};
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use syn::Receiver;
@@ -65,13 +65,11 @@ impl ImplItemMethodInfo {
         let contract_init = self.contract_init_tokens();
         let method_invocation_with_return = self.method_invocation_with_return_tokens();
         let contract_ser = self.contract_ser_tokens();
-        let value_ser = self.value_ser_tokens();
         let value_return = self.value_return_tokens();
 
         quote! {
             #contract_init
             #method_invocation_with_return
-            #value_ser
             #value_return
             #contract_ser
         }
@@ -81,7 +79,6 @@ impl ImplItemMethodInfo {
         let contract_init = self.contract_init_tokens();
         let method_invocation_with_return = self.method_invocation_with_return_tokens();
         let contract_ser = self.contract_ser_tokens();
-        let value_ser = self.value_ser_tokens();
         let value_return = self.value_return_tokens();
         let result_identifier = self.result_identifier();
 
@@ -90,7 +87,6 @@ impl ImplItemMethodInfo {
             #method_invocation_with_return
             match #result_identifier {
                 ::std::result::Result::Ok(#result_identifier) => {
-                    #value_ser
                     #value_return
                     #contract_ser
                 }
@@ -106,7 +102,7 @@ impl ImplItemMethodInfo {
     }
 
     fn arg_struct_tokens(&self) -> TokenStream2 {
-        if self.attr_signature_info.has_input_args() {
+        if self.attr_signature_info.has_input_args() && self.impl_trait.is_none() {
             self.attr_signature_info.input_struct_deser()
         } else {
             quote! {}
@@ -140,6 +136,20 @@ impl ImplItemMethodInfo {
                     };
                 },
             };
+            if self.impl_trait.is_some() {
+                // A block keeps the `Input` struct from shadowing names in the trait path.
+                let arg_struct = self.attr_signature_info.input_struct_deser();
+                let mutability = self.attr_signature_info.input_args().map(|arg| &arg.mutability);
+                let ident: Vec<_> =
+                    self.attr_signature_info.input_args().map(|arg| &arg.ident).collect();
+                return quote! {
+                    let (#(#mutability #ident,)*) = {
+                        #arg_struct
+                        let input: Input = #serializer_invocation ;
+                        (#(input.#ident,)*)
+                    };
+                };
+            }
             quote! {
                 let #decomposition : Input = #serializer_invocation ;
             }
@@ -224,7 +234,7 @@ impl ImplItemMethodInfo {
         use MethodKind::*;
 
         let struct_type = &self.struct_type;
-        let ident = &self.attr_signature_info.ident;
+        let method_fqdn = self.method_fqdn();
         let arg_list = self.attr_signature_info.arg_list();
 
         let contract_deser = |receiver: &Receiver| {
@@ -247,16 +257,41 @@ impl ImplItemMethodInfo {
             }
 
             Init(_) => quote! {
-                let contract = #struct_type::#ident(#arg_list);
+                let contract = #method_fqdn(#arg_list);
             },
 
             View(view_method) => {
                 if let Some(receiver) = &view_method.receiver {
+                    // A default-built state is not dropped: the writes it has pending would
+                    // fail a view call.
+                    if let Some(contract) = self.public_ref_receiver() {
+                        return quote! {
+                            let #contract = <#struct_type as ::near_sdk::state::ContractState>::state_read().ok_or_else(|| {
+                                ::std::mem::ManuallyDrop::new(<#struct_type as ::std::default::Default>::default())
+                            });
+                            let #contract = match &#contract {
+                                Ok(state) => state,
+                                Err(state) => &**state,
+                            };
+                        };
+                    }
                     contract_deser(receiver)
                 } else {
                     quote! {}
                 }
             }
+        }
+    }
+
+    /// The receiver of a public `&self` method. No argument name can shadow it.
+    fn public_ref_receiver(&self) -> Option<syn::Ident> {
+        match &self.attr_signature_info.method_kind {
+            MethodKind::View(method)
+                if !method.is_private && method.receiver.as_ref()?.reference.is_some() =>
+            {
+                Some(syn::Ident::new("contract", proc_macro2::Span::mixed_site()))
+            }
+            _ => None,
         }
     }
 
@@ -266,7 +301,7 @@ impl ImplItemMethodInfo {
         let contract_ser = || {
             let struct_type = &self.struct_type;
             quote! {
-                <#struct_type as ::near_sdk::state::ContractState>::state_write(&contract);
+                <#struct_type as ::near_sdk::state::ContractState>::__near_state_write_and_drop(contract);
             }
         };
 
@@ -286,14 +321,18 @@ impl ImplItemMethodInfo {
         }
     }
 
-    fn method_invocation_tokens(&self) -> TokenStream2 {
-        use MethodKind::*;
-
+    fn method_fqdn(&self) -> TokenStream2 {
         let ident = &self.attr_signature_info.ident;
-        let arg_list = self.attr_signature_info.arg_list();
         let struct_type = &self.struct_type;
 
-        let method_fqdn = if let Some(impl_trait) = &self.impl_trait {
+        if let Some(impl_trait) = &self.impl_trait {
+            // The wrapper is a free function, where `Self` in the trait path names nothing.
+            let impl_trait =
+                utils::sanitize_self(&syn::parse_quote!(#impl_trait), &quote!(#struct_type))
+                    .map_or_else(syn::Error::into_compile_error, |trait_ty| {
+                        let ty = trait_ty.ty;
+                        quote!(#ty)
+                    });
             quote! {
                 <#struct_type as #impl_trait>::#ident
             }
@@ -301,13 +340,23 @@ impl ImplItemMethodInfo {
             quote! {
                 #struct_type::#ident
             }
-        };
+        }
+    }
+
+    fn method_invocation_tokens(&self) -> TokenStream2 {
+        use MethodKind::*;
+
+        let arg_list = self.attr_signature_info.arg_list();
+        let method_fqdn = self.method_fqdn();
 
         let method_invocation = |receiver: &Receiver| {
             if receiver.reference.is_some() {
                 let mutability = receiver.mutability;
+                let contract = self.public_ref_receiver();
+                let contract = contract
+                    .unwrap_or_else(|| syn::Ident::new("contract", proc_macro2::Span::call_site()));
                 quote! {
-                    #method_fqdn(&#mutability contract, #arg_list)
+                    #method_fqdn(&#mutability #contract, #arg_list)
                 }
             } else {
                 quote! {
@@ -395,13 +444,30 @@ impl ImplItemMethodInfo {
     fn value_return_tokens(&self) -> TokenStream2 {
         use MethodKind::*;
 
+        let value_ser = self.value_ser_tokens();
         let value_return = || {
             quote! {
+                #value_ser
                 ::near_sdk::env::value_return(&result);
             }
         };
 
         match &self.attr_signature_info.method_kind {
+            // A generated state impl drops the returned value before the state is written.
+            Call(call_method) if call_method.receiver.is_some() => {
+                let value_return = value_return();
+                let state = &self.struct_type;
+                let state = quote! { <#state as ::near_sdk::state::ContractState> };
+                quote! {
+                    { #value_return }
+                    if #state::__NEAR_WRITE_STATE_AFTER_DROP {
+                        let _result = result;
+                    } else {
+                        #state::state_write(&contract);
+                        return;
+                    }
+                }
+            }
             Call(_) => value_return(),
 
             // There is no value returned on init, only the newly created contract is written to the
@@ -448,5 +514,28 @@ impl ImplItemMethodInfo {
                     #value
                 }
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::core_impl::info_extractor::ImplItemMethodInfo;
+
+    #[test]
+    fn trait_init_is_called_through_the_trait() {
+        let mut method = syn::parse_quote! {
+            #[init]
+            fn new(k: u64) -> Self { todo!() }
+        };
+        let impl_trait = syn::parse_quote!(Build<Self>);
+        let info = ImplItemMethodInfo::new(&mut method, Some(impl_trait), syn::parse_quote!(Hello));
+        let wrapper: syn::ItemFn = syn::parse2(info.unwrap().unwrap().method_wrapper()).unwrap();
+        let stmts = &wrapper.block.stmts;
+        assert!(stmts.iter().all(|stmt| !matches!(stmt, syn::Stmt::Item(_))));
+        let wrapper = quote::quote!(#wrapper).to_string();
+        assert!(
+            wrapper.contains("let contract = < Hello as Build < Hello > > :: new (k"),
+            "{wrapper}"
+        );
     }
 }

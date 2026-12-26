@@ -36,6 +36,10 @@ async fn test_contract_is_operational() -> Result<(), Box<dyn std::error::Error>
         .await?
         .into_result()?;
 
+    // An unbounded `Result<(), PromiseError>` callback takes a reply that is not `()`.
+    let reply = user_account.call(contract.id(), "call_inc_view").max_gas().transact().await?;
+    assert!(reply.json::<bool>()?);
+
     // mut method check
     user_account
         .call(contract.id(), "inc")
@@ -58,6 +62,16 @@ async fn test_contract_is_operational() -> Result<(), Box<dyn std::error::Error>
         .await?
         .into_result()?;
 
+    // A trait-impl `#[init]` runs the trait's method, not the inherent function of its name.
+    user_account
+        .call(contract.id(), "reset")
+        .gas(Gas::from_tgas(10))
+        .args_json(json!({ "value": 7 }))
+        .transact()
+        .await?
+        .into_result()?;
+    assert_eq!(contract.view("inc_view").args_json(json!({ "by": 0 })).await?.json::<u32>()?, 7);
+
     // view method check
     user_account
         .call(contract.id(), "inc_view")
@@ -79,6 +93,10 @@ async fn test_contract_is_operational() -> Result<(), Box<dyn std::error::Error>
         .transact()
         .await?
         .into_result()?;
+
+    // A method named like a glob-imported function does not take its place.
+    let error = contract.view("call_imported_check").await.unwrap_err();
+    assert!(format!("{error:?}").contains("the imported check ran"), "{error:?}");
 
     Ok(())
 }

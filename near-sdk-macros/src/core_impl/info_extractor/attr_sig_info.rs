@@ -1,6 +1,7 @@
 use super::visitor::Visitor;
 use super::{
-    ArgInfo, BindgenArgType, HandleResultAttr, InitAttr, MethodKind, SerializerAttr, SerializerType,
+    ArgInfo, BindgenArgType, CallbackBindgenArgType, HandleResultAttr, InitAttr, MethodKind,
+    SerializerAttr, SerializerType,
 };
 use crate::core_impl::{Returns, utils};
 use proc_macro2::{Span, TokenStream as TokenStream2};
@@ -163,6 +164,22 @@ impl AttrSigInfo {
                 }
             }
         }
+
+        let extra_callback_vecs: Vec<Span> = args
+            .iter()
+            .filter(|arg| {
+                matches!(
+                    arg.bindgen_ty,
+                    BindgenArgType::Callback { ty: CallbackBindgenArgType::ArgVec, .. }
+                )
+            })
+            .skip(1)
+            .map(|arg| arg.original.span())
+            .collect();
+        report_spans(
+            &extra_callback_vecs,
+            "A function can only have one #[callback_vec] parameter.",
+        )?;
 
         let (method_kind, returns) = visitor.build()?;
         self_occurrences.extend(args.iter().flat_map(|arg| arg.self_occurrences.iter().copied()));

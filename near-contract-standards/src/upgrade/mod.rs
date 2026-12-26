@@ -1,3 +1,8 @@
+//! `Upgrade::set_owner` and `Upgrade::stage_code` only check that the predecessor is the owner, so
+//! a function-call access key of the owner's account can call them. `Upgrade::deploy_code` checks
+//! the staging time only, not the caller. Make the contract methods that wrap `set_owner` and
+//! `stage_code` `#[payable]` and call [`near_sdk::assert_one_yocto`] in them first.
+
 use near_sdk::json_types::U64;
 use near_sdk::{AccountId, Duration, Promise, Timestamp, env, near, require};
 

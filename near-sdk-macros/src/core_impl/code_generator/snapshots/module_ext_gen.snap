@@ -15,6 +15,10 @@ impl TestExt {
         self.deposit = amount;
         self
     }
+    /// Sets the gas this call gets before any share of the caller's unused gas.
+    ///
+    /// An external contract call's `__external_call` has no unused gas to share, so a call
+    /// made there gets only this gas, which must be nonzero.
     pub fn with_static_gas(mut self, static_gas: ::near_sdk::Gas) -> Self {
         self.static_gas = static_gas;
         self

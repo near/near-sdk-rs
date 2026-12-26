@@ -119,6 +119,7 @@ fn matches_nearcore_and_nep655_known_answers() {
         assert_eq!(UniversalStateInit::try_from(&raw).unwrap(), state_init, "{name}: decode");
         assert_eq!(raw.try_derive_account_id().unwrap().as_str(), id, "{name}: id");
         assert_eq!(state_init.derive_account_id().as_str(), id, "{name}: typed id");
+        assert_eq!(raw.derive_account_id_unchecked().as_str(), id, "{name}: unchecked id");
     }
 }
 
@@ -186,6 +187,76 @@ fn canonicality_vectors() {
         assert_eq!(raw.validate_canonical(), Err(expected), "{name}: validation");
         assert_eq!(raw.try_derive_account_id(), Err(expected), "{name}: derivation");
         assert_eq!(raw, original, "{name}: rejection must preserve the input");
+    }
+}
+
+/// The unchecked derive hashes exactly the bytes it is given. It agrees with the checked derive
+/// on valid input and still returns an id for rejected input, an id that no valid state init
+/// hashes to, which is why it is only for bytes the caller produced or already checked.
+#[test]
+#[cfg(feature = "borsh")]
+fn unchecked_derive_hashes_the_bytes_as_given() {
+    let vectors: serde_json::Value =
+        serde_json::from_str(include_str!("data/universal_state_init.json")).unwrap();
+    for vector in vectors["valid"].as_array().unwrap() {
+        let raw = RawStateInit(hex::decode(vector["hex"].as_str().unwrap()).unwrap());
+        assert_eq!(Ok(raw.derive_account_id_unchecked()), raw.try_derive_account_id());
+    }
+    for vector in vectors["invalid"].as_array().unwrap() {
+        let name = vector["name"].as_str().unwrap();
+        let raw = RawStateInit(hex::decode(vector["hex"].as_str().unwrap()).unwrap());
+        let id = raw.derive_account_id_unchecked();
+        assert_eq!(
+            id.get_account_type(),
+            near_account_id::AccountType::UniversalAccount,
+            "{name}: still a 0u id"
+        );
+        if let Ok(decoded) = UniversalStateInit::try_from(&raw) {
+            assert_ne!(decoded.derive_account_id(), id, "{name}: not the decoded value's id");
+        }
+    }
+}
+
+#[test]
+#[cfg(any(feature = "borsh", feature = "serde"))]
+fn with_data_adds_entries_like_with_data_entry() {
+    let entries = [("b", "2"), ("a", "1"), ("a", "3")];
+    let one_by_one = entries
+        .iter()
+        .fold(UniversalStateInitV1::default(), |v1, (key, value)| v1.with_data_entry(*key, *value));
+    let bulk = UniversalStateInitV1::default()
+        .with_data(entries.map(|(key, value)| (key.into(), value.into())));
+    assert_eq!(bulk, one_by_one);
+    assert_eq!(bulk.data.len(), 2);
+    assert_eq!(bulk.data[&b"a"[..]], b"3", "a later entry replaces an earlier one");
+    // Adds to existing entries rather than replacing the map.
+    let extended = UniversalStateInitV1::default()
+        .with_data_entry(b"z".to_vec(), b"0".to_vec())
+        .with_data([(vec![0u8], vec![1u8])]);
+    assert_eq!(extended.data.len(), 2);
+}
+
+/// Generated state inits encode canonically, so every derivation agrees and decoding round-trips.
+#[test]
+#[cfg(all(feature = "arbitrary", feature = "borsh"))]
+fn arbitrary_state_inits_derive_consistently() {
+    use arbitrary::{Arbitrary, Unstructured};
+
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next_byte = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state as u8
+    };
+    for _ in 0..256 {
+        let bytes: Vec<u8> = (0..1024).map(|_| next_byte()).collect();
+        let state_init = UniversalStateInit::arbitrary(&mut Unstructured::new(&bytes)).unwrap();
+        let raw = state_init.to_raw();
+        let id = state_init.derive_account_id();
+        assert_eq!(raw.try_derive_account_id(), Ok(id.clone()));
+        assert_eq!(raw.derive_account_id_unchecked(), id);
+        assert_eq!(UniversalStateInit::try_from(&raw).unwrap(), state_init);
     }
 }
 

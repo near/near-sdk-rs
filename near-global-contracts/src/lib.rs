@@ -32,8 +32,11 @@
 //!
 //! Both paths produce identical output, so you can verify on-chain derivations off-chain.
 //!
-//! Validated `0u` derivation (`RawStateInit::try_derive_account_id`) requires `borsh` and works
-//! the same way with SHA3-256 and the `sha3_256` host function.
+//! `0u` derivation works the same way with SHA3-256 and the `sha3_256` host function. Validated
+//! derivation (`RawStateInit::try_derive_account_id`) requires `borsh`; in contracts it asks the
+//! `universal_state_init_to_account_id` host function, which validates and hashes in one call.
+//! `RawStateInit::derive_account_id_unchecked` needs no feature and skips validation, for bytes
+//! you encoded or already validated.
 //! Converting between [`UniversalStateInit`] and raw bytes needs `borsh`.
 //!
 //! Other features:
@@ -43,6 +46,9 @@
 //!   preserve the raw bytes when forwarding.
 //! - `abi` — schema generation for ABI tooling. Like `schemars-v0_8`, it enables `serde`, since
 //!   the schema describes the JSON form.
+//! - `schemars-v1` — `schemars` 1.x `JsonSchema` impls for the serde types, for JSON Schema tooling
+//!   such as TypeScript binding generators. It also enables `serde`, and can be combined with
+//!   `schemars-v0_8` or `abi`, which stay on `schemars` 0.8.
 //! - `arbitrary` — `arbitrary::Arbitrary` impls for fuzzing.
 //! - `near-primitives-interop` — `From`/`Into` between this crate's types and the equivalents
 //!   in `near-primitives-core`, for code that bridges to nearcore.
@@ -88,6 +94,9 @@ pub use state_init::*;
 
 mod universal_state_init;
 pub use universal_state_init::*;
+
+#[cfg(feature = "schemars-v1")]
+mod schemars_v1;
 
 // Re-export the underlying AccountId so consumers don't have to add `near-account-id` to their
 // Cargo.toml just to spell out the return type of `derive_account_id`.

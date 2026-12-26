@@ -1,3 +1,4 @@
+use super::base58;
 use bs58::decode::Error as B58Error;
 use std::convert::TryFrom;
 
@@ -250,13 +251,13 @@ impl std::fmt::Display for PublicKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.curve_type() {
             CurveType::ED25519 => {
-                write!(f, "ed25519:{}", bs58::encode(&self.data[1..]).into_string())
+                write!(f, "ed25519:{}", base58::encode(&self.data[1..]))
             }
             CurveType::SECP256K1 => {
-                write!(f, "secp256k1:{}", bs58::encode(&self.data[1..]).into_string())
+                write!(f, "secp256k1:{}", base58::encode(&self.data[1..]))
             }
             CurveType::MLDSA65 => {
-                write!(f, "ml-dsa-65:{}", bs58::encode(&self.data[1..]).into_string())
+                write!(f, "ml-dsa-65:{}", base58::encode(&self.data[1..]))
             }
         }
     }
@@ -273,7 +274,8 @@ impl std::str::FromStr for PublicKey {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let (curve, key_data) = PublicKey::split_key_type_data(value)?;
-        let data = bs58::decode(key_data).into_vec()?;
+        // Bounded, so an oversized string fails fast instead of being decoded in full.
+        let data = base58::decode_bounded(key_data, curve.data_len())?;
         Self::from_parts(curve, data)
     }
 }
@@ -315,9 +317,10 @@ impl From<B58Error> for ParsePublicKeyError {
 
 impl std::error::Error for ParsePublicKeyError {}
 
-/// Decodes base58 `data` that must be exactly `N` bytes long.
+/// Decodes base58 `data` that must be exactly `N` bytes long. Input that can't fit `N` bytes is
+/// rejected without decoding it in full.
 fn decode_base58<const N: usize>(data: &str) -> Result<[u8; N], ParsePublicKeyError> {
-    let data = bs58::decode(data).into_vec()?;
+    let data = base58::decode_bounded(data, N)?;
     data.try_into().map_err(|data: Vec<u8>| ParsePublicKeyError {
         kind: ParsePublicKeyErrorKind::InvalidLength(data.len()),
     })
@@ -374,6 +377,7 @@ fn sha3_256(input: &[u8]) -> [u8; 32] {
     borsh(use_discriminant = true)
 )]
 #[cfg_attr(feature = "abi", derive(borsh::BorshSchema))]
+#[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
 #[repr(u8)]
 pub enum PublicKeyHandle {
     /// Full ed25519 public key.
@@ -475,7 +479,7 @@ impl std::fmt::Display for PublicKeyHandle {
             Self::SECP256K1(_) => "secp256k1:",
             Self::MLDSA65Hash(_) => ML_DSA_65_HASH_PREFIX,
         };
-        write!(f, "{prefix}{}", bs58::encode(self.key_data()).into_string())
+        write!(f, "{prefix}{}", base58::encode(self.key_data()))
     }
 }
 
@@ -514,6 +518,22 @@ impl schemars_v0_8::JsonSchema for PublicKeyHandle {
         r#gen: &mut schemars_v0_8::r#gen::SchemaGenerator,
     ) -> schemars_v0_8::schema::Schema {
         String::json_schema(r#gen)
+    }
+}
+
+/// A plain string, inlined, like the `schemars-v0_8` impl.
+#[cfg(feature = "schemars-v1")]
+impl schemars_v1::JsonSchema for PublicKeyHandle {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        String::schema_name()
+    }
+
+    fn json_schema(generator: &mut schemars_v1::SchemaGenerator) -> schemars_v1::Schema {
+        String::json_schema(generator)
     }
 }
 
@@ -801,14 +821,80 @@ mod tests {
             kind(&format!("ml-dsa-65-hash:{short}")),
             ParsePublicKeyErrorKind::InvalidLength(31)
         ));
+        // Too long to fit the key: rejected before a full decode, like `Base58CryptoHash`.
         assert!(matches!(
             kind(&format!("ed25519:{long}")),
-            ParsePublicKeyErrorKind::InvalidLength(33)
+            ParsePublicKeyErrorKind::Base58(B58Error::BufferTooSmall)
         ));
         // No prefix defaults to ed25519, like `PublicKey`.
         assert_eq!(
             bs58::encode([7u8; 32]).into_string().parse::<PublicKeyHandle>().unwrap(),
             PublicKeyHandle::ED25519([7; 32])
         );
+    }
+
+    #[test]
+    fn oversized_base58_is_rejected_before_decoding() {
+        // Decoding is quadratic in the length: a full decode of these takes seconds.
+        let digits = "z".repeat(1_000_000);
+        let too_long = |kind: ParsePublicKeyErrorKind| {
+            matches!(kind, ParsePublicKeyErrorKind::Base58(B58Error::BufferTooSmall))
+        };
+        for prefix in ["", "ed25519:", "secp256k1:", "ml-dsa-65:"] {
+            let err = format!("{prefix}{digits}").parse::<PublicKey>().unwrap_err();
+            assert!(too_long(err.kind), "PublicKey {prefix}");
+        }
+        for prefix in ["", "ed25519:", "secp256k1:", "ml-dsa-65-hash:"] {
+            let err = format!("{prefix}{digits}").parse::<PublicKeyHandle>().unwrap_err();
+            assert!(too_long(err.kind), "PublicKeyHandle {prefix}");
+        }
+    }
+
+    #[test]
+    fn longest_and_shortest_encodings_still_parse() {
+        // All 0xFF bytes is the longest encoding of each size, all zeros the shortest.
+        for curve in [CurveType::ED25519, CurveType::SECP256K1, CurveType::MLDSA65] {
+            for byte in [0x00, 0xFF] {
+                let key = PublicKey::from_parts(curve, vec![byte; curve.data_len()]).unwrap();
+                assert_eq!(key.to_string().parse::<PublicKey>().unwrap(), key);
+            }
+            // One byte too many no longer fits.
+            let long =
+                format!("{curve}:{}", bs58::encode(vec![0xFF; curve.data_len() + 1]).into_string());
+            assert!(matches!(
+                long.parse::<PublicKey>().unwrap_err().kind,
+                ParsePublicKeyErrorKind::Base58(B58Error::BufferTooSmall)
+            ));
+        }
+        for handle in [
+            PublicKeyHandle::ED25519([0xFF; 32]),
+            PublicKeyHandle::SECP256K1([0xFF; 64]),
+            PublicKeyHandle::MLDSA65Hash([0xFF; 32]),
+            PublicKeyHandle::ED25519([0; 32]),
+            PublicKeyHandle::SECP256K1([0; 64]),
+            PublicKeyHandle::MLDSA65Hash([0; 32]),
+        ] {
+            assert_eq!(handle.to_string().parse::<PublicKeyHandle>().unwrap(), handle);
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "schemars-v1")]
+    fn public_key_handle_schemars_v1() {
+        use schemars_v1::json_schema;
+
+        // 1.x names `String` "string" (0.8: "String"); the handle reuses its schema either way.
+        assert_eq!(
+            schemars_v1::schema_for!(PublicKeyHandle),
+            json_schema!({
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "title": "string",
+                "type": "string",
+            })
+        );
+        // Inlined into containing schemas rather than added to `$defs`, as with 0.8.
+        let mut generator = schemars_v1::SchemaGenerator::default();
+        assert_eq!(generator.subschema_for::<PublicKeyHandle>(), json_schema!({"type": "string"}));
+        assert!(generator.definitions().is_empty());
     }
 }

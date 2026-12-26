@@ -481,7 +481,7 @@ async fn test_lazy() -> anyhow::Result<()> {
 
     let res = account
         .call(&contract_id, "get")
-        .args_json((2400000,))
+        .args_json((3250000,))
         .max_gas()
         .transact()
         .await?

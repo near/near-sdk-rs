@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.33.0](https://github.com/near/near-sdk-rs/compare/near-contract-standards-v5.32.1...near-contract-standards-v5.33.0) - 2026-12-18
+
+### Fixed
+
+- *(nft)* reserve gas and storage so a returned token is not kept
+- *(nft)* keep per-owner token sets under each collection's own prefix
+- *(nft)* check a passed `approval_id` when the caller owns the token
+
+### Changed
+
+- A mint with a `refund_id` also charges `storage_reserve_for_mint`, token ids are limited to 256 bytes, and a token holds at most 32 approvals.
+
+### Other
+
+- *(upgrade)* warn that `upgrade` owner methods do not require one yoctoNEAR
+
+## [5.32.0](https://github.com/near/near-sdk-rs/compare/near-contract-standards-v5.31.0...near-contract-standards-v5.32.0) - 2026-12-08
+
+### Fixed
+
+- *(nft)* include authorized_id in nft_transfer event when an approved account transfers ([#1701](https://github.com/near/near-sdk-rs/pull/1701))
+- *(contract-standards)* make impl_fungible_token_storage compile again ([#1703](https://github.com/near/near-sdk-rs/pull/1703))
+
+## [5.30.3](https://github.com/near/near-sdk-rs/compare/near-contract-standards-v5.30.2...near-contract-standards-v5.30.3) - 2026-12-03
+
+### Other
+
+- centralize shared workspace dependencies ([#1678](https://github.com/near/near-sdk-rs/pull/1678))
+- building with rustc 1.100 updates (no sdk MSRV bump) ([#1689](https://github.com/near/near-sdk-rs/pull/1689))
+
 ## [5.30.0](https://github.com/near/near-sdk-rs/compare/near-contract-standards-v5.29.1...near-contract-standards-v5.30.0) - 2026-10-27
 
 Stable release. Includes every change since 5.29.1, including those first shipped in 5.30.0-rc.1.

@@ -1,0 +1,5 @@
+error: `__external_call` can't take callback parameters: an external call has no promise results.
+  --> compilation_tests/external_call_callback.rs:11:58
+   |
+11 |     pub fn __external_call(&mut self, #[callback_unwrap] value: u64) {
+   |                                                          ^^^^^

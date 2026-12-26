@@ -2,13 +2,13 @@ use crate::core_impl::info_extractor::SerializerType;
 use crate::core_impl::utils;
 use proc_macro2::{Span, TokenStream};
 use quote::ToTokens;
-use syn::{Error, Expr, Ident, Pat, PatType, Token, Type, parse_quote};
+use syn::{Error, Expr, Ident, Pat, PatType, Token, Type};
 
 pub enum BindgenArgType {
     /// Argument that we read from `env::input()`.
     Regular,
     /// An argument that we read from one or many `env::promise_result()`.
-    Callback { ty: CallbackBindgenArgType, max_bytes: Expr },
+    Callback { ty: CallbackBindgenArgType, max_bytes: Option<Expr> },
 }
 
 /// An argument that we read from one or many `env::promise_result()`.
@@ -97,11 +97,20 @@ impl ArgInfo {
                         "callback_vec" => CallbackBindgenArgType::ArgVec,
                         _ => return true,
                     };
+                    if matches!(bindgen_ty, BindgenArgType::Callback { .. }) {
+                        more_errors.push(Error::new_spanned(
+                            attr,
+                            "An argument can have only one callback attribute \
+                             (#[callback_unwrap], #[callback_result] or #[callback_vec]), given \
+                             once.",
+                        ));
+                        return false;
+                    }
                     match CallbackAttrConfig::from_attributes(std::slice::from_ref(attr)) {
                         Ok(args) => {
                             bindgen_ty = BindgenArgType::Callback {
                                 ty: cb_bindgen_ty,
-                                max_bytes: args.max_bytes.unwrap_or(parse_quote!(usize::MAX)),
+                                max_bytes: args.max_bytes,
                             };
                         }
                         Err(e) => more_errors.push(Error::new(e.span(), e.to_string())),

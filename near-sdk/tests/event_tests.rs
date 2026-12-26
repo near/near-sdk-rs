@@ -1,5 +1,5 @@
 use near_sdk::test_utils::get_logs;
-use near_sdk::{AccountId, AsNep297Event, near};
+use near_sdk::{AccountId, AsNep297Event, Nep297Event, near};
 
 #[near(event_json(standard = "test_standard"))]
 #[derive(Debug)]
@@ -31,6 +31,86 @@ mod private {
         #[event_version("1.0.0")]
         Test,
     }
+}
+
+#[test]
+fn plain_struct_keeps_the_event_envelope() {
+    #[derive(serde::Serialize)]
+    struct Minted {
+        amount: u128,
+    }
+
+    let minted = Minted { amount: 5 };
+    let event = Nep297Event::new("nep999", "1.0.0", "minted", &minted);
+    assert_eq!(
+        event.to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"minted","data":{"amount":5}}"#
+    );
+    assert_eq!(event.data(), Some(serde_json::json!({ "amount": 5 })));
+    assert!(std::ptr::eq(event.data_raw(), &minted));
+
+    let large = Minted { amount: 10u128.pow(24) };
+    assert_eq!(
+        Nep297Event::new("nep999", "1.0.0", "minted", &large).to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"minted","data":{"amount":1000000000000000000000000}}"#
+    );
+}
+
+#[test]
+fn macro_uses_the_serde_event_name() {
+    #[near(event_json(standard = "nep999"))]
+    enum Event {
+        #[event_version("1.0.0")]
+        #[serde(rename = "mint")]
+        Minted { amount: u64 },
+    }
+
+    assert_eq!(
+        Event::Minted { amount: 5 }.to_nep297_event().to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"mint","data":{"amount":5}}"#
+    );
+}
+
+#[test]
+fn only_tagged_events_flatten_their_fields() {
+    #[derive(serde::Serialize)]
+    #[serde(tag = "event", content = "data", rename_all = "snake_case")]
+    enum Event {
+        Minted(u64),
+        Paused,
+    }
+
+    let minted = Event::Minted(5);
+    let tagged = Nep297Event::new_tagged("nep999", "1.0.0", "minted", &minted);
+    assert_eq!(
+        tagged.to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"minted","data":5}"#
+    );
+    assert_eq!(tagged.event(), "minted");
+    assert!(std::ptr::eq(tagged.data_raw(), &minted));
+    assert_eq!(
+        Nep297Event::new_tagged("nep999", "1.0.0", "paused", &Event::Paused).to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"paused"}"#
+    );
+
+    let payload = serde_json::json!({"event": "minted", "data": 5});
+    let plain = Nep297Event::new("nep999", "1.0.0", "recorded", &payload);
+    assert_eq!(plain.event(), "recorded");
+    assert_eq!(plain.to_json()["event"], "recorded");
+    assert_eq!(plain.data(), Some(payload));
+}
+
+#[test]
+fn plain_data_can_be_a_sequence_or_null() {
+    let unit = Nep297Event::new("nep999", "1.0.0", "paused", &());
+    assert_eq!(unit.data(), Some(serde_json::Value::Null));
+
+    let amounts = vec![1, 2, 3];
+    let event = Nep297Event::new("nep999", "1.0.0", "minted", &amounts);
+    assert_eq!(
+        event.to_event_log(),
+        r#"EVENT_JSON:{"standard":"nep999","version":"1.0.0","event":"minted","data":[1,2,3]}"#
+    );
 }
 
 #[test]

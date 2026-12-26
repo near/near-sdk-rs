@@ -260,6 +260,15 @@ compile_error!(
 /// }
 /// ```
 ///
+/// ### Method names reserved for the Rust toolchain
+///
+/// A method is exported from the contract's Wasm under its own name, where it would replace a
+/// toolchain function of that name. So `#[near]` rejects an exported method whose name starts
+/// with `__` (other than `__external_call`) or is one of the toolchain's math and memory
+/// functions, such as `round`, `log` or `memcpy`. `#[allow_toolchain_symbol]` on the method
+/// keeps the name, which is only correct if nothing in the build uses the replaced function. A
+/// method can never be named `memory`.
+///
 /// ### Reference to [Implementation of `#[near]` macro](near#implementation-of-near-macro-and-host-functions-calls-used) (How does it work?)
 ///
 /// ### Auto-generated method wrappers on [`<ContractType>Ext`](near#contracttypeext-struct-auto-generated-for-cross-contract-calls)
@@ -1008,6 +1017,13 @@ compile_error!(
 /// The optional `max_bytes` parameter (e.g., `#[callback_result(max_bytes = 100)]`) limits the
 /// maximum size of the callback data to prevent excessive memory usage.
 ///
+/// With `Result<(), PromiseError>` (written as `()`, not an alias) and no `max_bytes`, the reply
+/// is not read: every successful reply is `Ok(())`, whatever it contains.
+///
+/// `Err(_)` does not prove that the callee kept nothing. `Err(PromiseError::TooLong(_))` is a call
+/// that succeeded with a reply over `max_bytes`, and `Err(PromiseError::Failed)` is also what a
+/// call gives when it did its own work and a promise it returned failed.
+///
 /// ## `#[callback_vec]` (annotates function arguments)
 ///
 /// Collects results from multiple promises into a `Vec<T>`. This is useful when you have
@@ -1049,6 +1065,117 @@ compile_error!(
 /// **Note:** Only one `#[callback_vec]` parameter is allowed per method.
 ///
 /// The optional `max_bytes` parameter limits the maximum size of each callback result.
+///
+/// ## `__external_call` (the method an external contract call runs)
+///
+/// An external contract call ([NEP-667]) carries no signer, key or signature. It runs the
+/// contract's `__external_call`, and a clean return accepts the call: the contract pays for the
+/// gas of the run and of the promises it makes. Only a panic refuses the call, and then nobody
+/// pays: [`require!`], [`env::panic_str`], or `#[handle_result]` returning `Err`. A value
+/// returned normally, including an error value, accepts the call. The protocol checks nothing
+/// else, so the method must authenticate its input itself, usually with a signature over the
+/// chain id, the contract id, a nonce and an expiry. It must also keep the nonce in state, so
+/// that a resent copy of an accepted call is refused. Otherwise anyone can spend the contract's
+/// balance. A `&self` method can't store a nonce, so take `&mut self`. `#[payable]` has no
+/// meaning there, since an external call never carries a deposit.
+///
+/// The run differs from an ordinary call:
+/// - It has no predecessor and no promise results, so `#[private]` and callback parameters are
+///   compile errors on `__external_call`. So are `#[init]` and a method that isn't `pub`.
+/// - It declares no gas, so gas weights are ignored. Give each cross-contract call static gas,
+///   with `with_static_gas` on an `ext()` builder, or the runtime refuses the whole call.
+/// - [`env::signer_account_pk`] aborts, in the run and in every receipt its promises lead to.
+///   [`env::prepaid_gas`], [`env::random_seed`] and yield creation abort in the run.
+/// - It can't be reached by a function call, so `ContractExt` has no method for it, and an
+///   `#[ext_contract]` trait can't declare it.
+///
+/// The run has tight limits, and a call that exceeds one is refused. If every call is refused,
+/// a contract with no access key can't move its funds again:
+/// - It can burn 20 Tgas, which includes fees and loading the contract.
+/// - It can read 50 KiB of state, which counts the trie path to each value, so only about
+///   10 KiB is guaranteed for the contract's own reads.
+/// - The call itself can be at most 20 KiB.
+/// - A contract can run one external call per chunk.
+///
+/// `#[near(contract_state)]` reads the whole root struct on every call, so keep it small and
+/// put anything that grows in [`store`] collections, which read only the entries they touch.
+///
+/// `__external_call` has no protocol-version gate: a contract deployed before protocol version
+/// 89 that exports it starts taking external calls when version 89 activates.
+///
+/// Sign the exact bytes the method receives: take the signed request as borsh bytes next to its
+/// signature, check the signature over those bytes, then decode them. A node that passes the
+/// call on can reword the input without changing its meaning, such as the whitespace or key
+/// order of JSON, or the entry order of a map in borsh. With the signature over the exact bytes,
+/// a reworded call fails the check and nobody pays. Otherwise the contract accepts it, pays for
+/// the longer call, and the sender can't find the call by its id. Prefer borsh to JSON for the
+/// arguments: it is smaller, and `#[serializer(borsh)]` arguments reject trailing bytes.
+///
+/// The wallet below gets its state from the account's state init ([NEP-655]), with the key
+/// holder's public key and no nonce; an `#[init]` method could set the same. A wallet that can
+/// delete itself can be re-created and given the same state init by anyone, so a nonce counted
+/// from zero would let every payload it accepted before replay. Instead it follows the nonce
+/// scheme of the reference wallet in [nearcore#16867], as access keys do: the first signed call
+/// only sets a floor of the block height times 1,000,000 and runs nothing, and each later nonce
+/// must be above the stored one and below the next block height times 1,000,000.
+///
+/// ```rust
+/// use near_sdk::{env, near, require, AccountId, NearToken, PanicOnDefault, Promise};
+///
+/// /// Nonces are block heights times this, as for access keys.
+/// const NONCE_MULTIPLIER: u64 = 1_000_000;
+///
+/// /// What the key holder signs.
+/// #[near(serializers = [borsh])]
+/// pub struct Request {
+///     chain_id: String,
+///     wallet_id: AccountId,
+///     nonce: u64,
+///     expires_at: u64,
+///     receiver_id: AccountId,
+///     amount: NearToken,
+/// }
+///
+/// #[near(contract_state)]
+/// #[derive(PanicOnDefault)]
+/// pub struct Wallet {
+///     public_key: [u8; 32],
+///     /// `None` until the first call, which only sets the floor.
+///     nonce: Option<u64>,
+/// }
+///
+/// #[near]
+/// impl Wallet {
+///     pub fn __external_call(
+///         &mut self,
+///         #[serializer(borsh)] request: Vec<u8>,
+///         #[serializer(borsh)] signature: [u8; 64],
+///     ) -> Option<Promise> {
+///         require!(env::ed25519_verify(&signature, &request, &self.public_key), "bad signature");
+///         let request: Request = near_sdk::borsh::from_slice(&request)
+///             .unwrap_or_else(|_| env::panic_str("malformed request"));
+///         require!(request.chain_id == env::chain_id(), "wrong chain");
+///         require!(request.wallet_id == env::current_account_id(), "wrong wallet");
+///         require!(env::block_timestamp() < request.expires_at, "request expired");
+///         let height = env::block_height();
+///         let Some(stored) = self.nonce else {
+///             self.nonce = Some(height * NONCE_MULTIPLIER);
+///             return None;
+///         };
+///         require!(request.nonce > stored, "nonce too low");
+///         require!(request.nonce < (height + 1) * NONCE_MULTIPLIER, "nonce too high");
+///         self.nonce = Some(request.nonce);
+///         Some(Promise::new(request.receiver_id).transfer(request.amount))
+///     }
+/// }
+/// ```
+///
+/// Unit tests can run the method as an external call with
+/// `VMContextBuilder::origin(CallOrigin::ExternalCall)`.
+///
+/// [NEP-667]: https://github.com/near/NEPs/pull/667
+/// [NEP-655]: https://github.com/near/NEPs/pull/655
+/// [nearcore#16867]: https://github.com/near/nearcore/pull/16867
 ///
 /// ## `#[near(event_json(...))]` (annotates enums)
 ///
@@ -1227,7 +1354,8 @@ compile_error!(
 ///
 /// 1. calls [`env::setup_panic_hook`] host function
 /// 2. calls [`env::state_read`] host function to load `Contract` into a `state` variable
-///     1. `env::state_read`'s result is unwrapped with [`Option::unwrap_or_default`]
+///     1. if `env::state_read` returns [`Option::None`], the [`Default`] value of `Contract` is used. For a non-`#[private]` `&self` method that value is
+///        neither written nor dropped, so writes it holds pending are lost: initialize the contract first
 ///     2. [`PanicOnDefault`] may be used to NOT let [implementation of `Default` for `Contract`](Default) value become the outcome `Contract`'s `state`, when [`env::state_read`] returns [`Option::None`]
 /// 3. calls original `Contract::view_method(&state)` as defined in `#[near]` annotated [impl block](near#implementation-of-near-macro-and-host-functions-calls-used) and saves
 ///    the returned value into a `result` variable
@@ -1253,7 +1381,7 @@ compile_error!(
 ///     1. `env::state_read`'s result is unwrapped with [`Option::unwrap_or_default`]
 ///     2. [`PanicOnDefault`] may be used to NOT let [implementation of `Default` for `Contract`](Default) value become the outcome `Contract`'s `state`, when [`env::state_read`] returns [`Option::None`]
 /// 7. calls original `Contract::mutating_method(&mut state, deserialized_input_success.argument)` as defined in `#[near]` annotated [impl block](near#implementation-of-near-macro-and-host-functions-calls-used)
-/// 8. calls [`env::state_write`] with `&state` as argument.
+/// 8. serializes `state`, drops it, and then writes the serialized bytes under the state key.
 ///
 /// ---
 ///

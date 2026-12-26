@@ -12,6 +12,7 @@ use borsh::{BorshDeserialize, BorshSerialize};
 
 use near_sdk_macros::near;
 
+use crate::store::clearable::ClearableStore;
 use crate::store::key::{Sha256, ToKey};
 use crate::{IntoStorageKey, env};
 
@@ -555,6 +556,56 @@ where
         self.remove_entry(k).map(|(_, v)| v)
     }
 
+    /// Removes a key from the map after deleting every record the nested value owns. Returns
+    /// whether the key was present.
+    ///
+    /// Use this instead of [`remove`](Self::remove) for values that hold storage. A plain
+    /// `remove` only drops the map's own records; the value's records stay in storage, and
+    /// because nested prefixes are derived from the key, the next `or_insert_nested` under the
+    /// same key finds them again. See [`ClearableStore`] for the cost of clearing.
+    ///
+    /// `remove_nested` clears one level. If the value is itself a collection of nested collections,
+    /// those are dropped, not cleared, and their records return on the next `or_insert_nested`
+    /// under the same key. See the contract on [`ClearableStore`] for the recommended depth and the
+    /// struct-based way to clear deeper.
+    ///
+    /// The key may be any borrowed form of the map's key type, but
+    /// [`BorshSerialize`] and [`ToOwned<Owned = K>`](ToOwned) on the borrowed form *must* match
+    /// those for the key type.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use near_sdk::store::{IterableMap, Vector, key::PrefixedSha256};
+    ///
+    /// let mut map: IterableMap<u32, Vector<String>, PrefixedSha256> =
+    ///     IterableMap::with_hasher(b"m");
+    /// map.entry(1).or_insert_nested().push("a".to_string());
+    /// map.entry(1).or_insert_nested().push("b".to_string());
+    /// assert_eq!(map[&1].len(), 2);
+    ///
+    /// assert!(map.remove_nested(&1));
+    /// assert_eq!(map.len(), 0);
+    /// assert!(!map.remove_nested(&1));
+    ///
+    /// // The same key starts empty again.
+    /// assert_eq!(map.entry(1).or_insert_nested().len(), 0);
+    /// ```
+    pub fn remove_nested<Q: ?Sized>(&mut self, k: &Q) -> bool
+    where
+        K: Borrow<Q> + BorshDeserialize,
+        V: ClearableStore + BorshDeserialize,
+        Q: BorshSerialize + ToOwned<Owned = K>,
+    {
+        match self.remove(k) {
+            Some(mut child) => {
+                child.clear();
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Removes a key from the map, returning the stored key and value if the
     /// key was previously in the map.
     ///
@@ -788,6 +839,59 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Compared and ordered by `id` only, while `tag` is still part of the Borsh encoding.
+    #[derive(borsh::BorshSerialize, borsh::BorshDeserialize, Clone, Debug)]
+    struct LooseKey {
+        id: u8,
+        tag: u8,
+    }
+
+    impl PartialEq for LooseKey {
+        fn eq(&self, other: &Self) -> bool {
+            self.id == other.id
+        }
+    }
+    impl Eq for LooseKey {}
+    impl PartialOrd for LooseKey {
+        fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+    impl Ord for LooseKey {
+        fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+            self.id.cmp(&other.id)
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "Two keys in the collection compare equal")]
+    fn iter_mut_rejects_keys_whose_ord_disagrees_with_borsh() {
+        let mut map = IterableMap::new(b"m");
+        map.insert(LooseKey { id: 1, tag: 0 }, 10u8);
+        map.flush();
+        // With a cold cache, the next insert looks the key up in storage by its Borsh encoding,
+        // misses, and adds a second key to the key list that is `Ord`-equal to the first. Both
+        // keys then share one cache entry, which `values_mut` must not hand out twice.
+        let serialized = to_vec(&map).unwrap();
+        let mut map = IterableMap::<LooseKey, u8>::deserialize(&mut serialized.as_slice()).unwrap();
+        map.insert(LooseKey { id: 1, tag: 1 }, 20);
+        let _: Vec<&mut u8> = map.values_mut().collect();
+    }
+
+    #[test]
+    #[should_panic(expected = "Two keys in the collection compare equal")]
+    fn iter_mut_rejects_keys_whose_ord_disagrees_with_borsh_from_the_back() {
+        let mut map = IterableMap::new(b"m");
+        map.insert(LooseKey { id: 1, tag: 0 }, 10u8);
+        map.flush();
+        let serialized = to_vec(&map).unwrap();
+        let mut map = IterableMap::<LooseKey, u8>::deserialize(&mut serialized.as_slice()).unwrap();
+        map.insert(LooseKey { id: 1, tag: 1 }, 20);
+        // From the back, the second key matches the shared entry and is yielded first. The first
+        // key must then be rejected while that reference is still held.
+        let _: Vec<&mut u8> = map.values_mut().rev().collect();
     }
 }
 

@@ -824,7 +824,7 @@ where
         for _ in 0..n {
             // Skip over elements not iterated over to get to `nth`. This avoids loading values
             // from storage.
-            self.progress_key();
+            self.progress_key()?;
         }
 
         let key = self.progress_key()?;
@@ -834,6 +834,9 @@ where
     }
 
     fn last(mut self) -> Option<Self::Item> {
+        // An empty range or an exhausted cursor has no last element, even when the far end is
+        // unbounded, so check this before taking the max/min shortcut below.
+        self.key.as_ref()?;
         if self.asc && matches!(self.hi, Bound::Unbounded) {
             self.map.max().and_then(|k| self.map.get(&k).map(|v| (k, v)))
         } else if !self.asc && matches!(self.lo, Bound::Unbounded) {
@@ -1857,6 +1860,37 @@ mod tests {
     }
 
     #[test]
+    fn test_last_without_remaining_elements() {
+        let mut map: TreeMap<u32, u32> = TreeMap::new(next_trie_id());
+        for k in [10, 20, 30, 40, 50] {
+            map.insert(&k, &k);
+        }
+
+        // Empty ranges and cursors that start past the end.
+        assert_eq!(map.range((Bound::Excluded(50), Bound::Unbounded)).last(), None);
+        assert_eq!(map.iter_from(50).last(), None);
+        assert_eq!(map.iter_rev_from(10).last(), None);
+
+        // Cursors that have been driven to the end.
+        let mut iter = map.iter();
+        iter.by_ref().for_each(drop);
+        assert_eq!(iter.last(), None);
+        let mut iter = map.iter_rev();
+        iter.by_ref().for_each(drop);
+        assert_eq!(iter.last(), None);
+
+        // Cursors with elements left still return the far end.
+        assert_eq!(map.range((Bound::Excluded(30), Bound::Unbounded)).last(), Some((50, 50)));
+        assert_eq!(map.iter_from(10).last(), Some((50, 50)));
+        assert_eq!(map.iter_rev_from(50).last(), Some((10, 10)));
+        let mut iter = map.iter_rev();
+        assert_eq!(iter.next(), Some((50, 50)));
+        assert_eq!(iter.last(), Some((10, 10)));
+
+        map.clear();
+    }
+
+    #[test]
     #[should_panic(expected = "Invalid range.")]
     fn test_range_panics_same_excluded() {
         let map: TreeMap<u32, u32> = TreeMap::new(next_trie_id());
@@ -1889,6 +1923,18 @@ mod tests {
     fn test_range_panics_non_overlap_excl_excl() {
         let map: TreeMap<u32, u32> = TreeMap::new(next_trie_id());
         let _ = map.range((Bound::Excluded(2), Bound::Excluded(1)));
+    }
+
+    #[test]
+    fn test_nth_stops_at_the_end() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            test_env::setup_free();
+            let mut map: TreeMap<u8, u8> = TreeMap::new(next_trie_id());
+            map.insert(&1, &1);
+            sender.send(map.iter().nth(usize::MAX)).unwrap();
+        });
+        assert_eq!(receiver.recv_timeout(std::time::Duration::from_secs(10)), Ok(None));
     }
 
     #[test]

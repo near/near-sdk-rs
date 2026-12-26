@@ -1,14 +1,12 @@
-use near_sdk::json_types::{Base58CryptoHash, Base64VecU8};
-use near_sdk::{AccountId, CryptoHash, Promise, PromiseError, env, ext_contract, near};
+#[cfg(test)]
+mod tests;
 
-#[derive(Default)]
-#[near(contract_state)]
-pub struct GlobalFactoryContract {
-    /// Store the hash of deployed global contracts for reference
-    pub global_contracts_registered_by_code_hash: std::collections::HashMap<String, CryptoHash>,
-    /// Store account IDs that have deployed global contracts
-    pub global_contracts_registered_by_account_id: std::collections::HashMap<String, AccountId>,
-}
+use near_sdk::json_types::{Base58CryptoHash, Base64VecU8};
+use near_sdk::store::IterableMap;
+use near_sdk::{
+    AccountId, BorshStorageKey, CryptoHash, Gas, Promise, PromiseError, PromiseOrValue, env,
+    ext_contract, near, require,
+};
 
 // Example contract interface that we'll deploy as a global contract
 #[ext_contract]
@@ -17,18 +15,57 @@ pub trait ExtStatusMessage {
     fn get_status(&self, account_id: AccountId) -> Option<String>;
 }
 
+#[derive(BorshStorageKey)]
+#[near(serializers = [borsh])]
+enum StorageKey {
+    GlobalContractsByCodeHash,
+    GlobalContractsByAccountId,
+}
+
+#[near(contract_state)]
+pub struct GlobalFactoryContract {
+    /// Store the hash of deployed global contracts for reference
+    pub global_contracts_registered_by_code_hash: IterableMap<String, CryptoHash>,
+    /// Store account IDs that have deployed global contracts
+    pub global_contracts_registered_by_account_id: IterableMap<String, AccountId>,
+}
+
+impl Default for GlobalFactoryContract {
+    fn default() -> Self {
+        Self {
+            global_contracts_registered_by_code_hash: IterableMap::new(
+                StorageKey::GlobalContractsByCodeHash,
+            ),
+            global_contracts_registered_by_account_id: IterableMap::new(
+                StorageKey::GlobalContractsByAccountId,
+            ),
+        }
+    }
+}
+
 #[near]
 impl GlobalFactoryContract {
-    /// Deploy a global contract with the given bytecode, identifiable by its code hash
+    /// Deploys a global contract with the given bytecode, identifiable by its code hash.
+    /// The name is reserved immediately and released if the deployment fails.
     #[payable]
     pub fn deploy_global_contract(&mut self, name: String, code: Base64VecU8) -> Promise {
+        require!(
+            !self.global_contracts_registered_by_code_hash.contains_key(&name),
+            "A global contract with this name is already registered by code hash"
+        );
+
         let code_hash = env::sha256_array(&code);
         self.global_contracts_registered_by_code_hash.insert(name.clone(), code_hash);
 
-        Promise::new(env::current_account_id()).deploy_global_contract(code)
+        Promise::new(env::current_account_id()).deploy_global_contract(code).then(
+            Self::ext_self()
+                .with_static_gas(Gas::from_tgas(10))
+                .on_global_contract_deployed_by_code_hash(name),
+        )
     }
 
-    /// Deploy a global contract, identifiable by the provided deployer account ID
+    /// Deploys a global contract, identifiable by the provided deployer account ID.
+    /// The name is reserved immediately and released if the deployment fails.
     #[payable]
     pub fn deploy_global_contract_by_account_id(
         &mut self,
@@ -36,13 +73,61 @@ impl GlobalFactoryContract {
         code: Base64VecU8,
         account_id: AccountId,
     ) -> Promise {
-        self.global_contracts_registered_by_account_id.insert(name, account_id.clone());
+        require!(
+            !self.global_contracts_registered_by_account_id.contains_key(&name),
+            "A global contract with this name is already registered by account ID"
+        );
 
-        Promise::new(account_id)
+        self.global_contracts_registered_by_account_id.insert(name.clone(), account_id.clone());
+
+        Promise::new(account_id.clone())
             .create_account()
             .transfer(env::attached_deposit())
             .add_full_access_key(env::signer_account_pk())
             .deploy_global_contract_by_account_id(code)
+            .then(
+                Self::ext_self()
+                    .with_static_gas(Gas::from_tgas(10))
+                    .on_global_contract_deployed_by_account_id(name),
+            )
+    }
+
+    /// Releases `name` if the deployment failed, then fails the transaction.
+    #[private]
+    pub fn on_global_contract_deployed_by_code_hash(
+        &mut self,
+        name: String,
+        #[callback_result] result: Result<(), PromiseError>,
+    ) -> PromiseOrValue<()> {
+        if result.is_ok() {
+            return PromiseOrValue::Value(());
+        }
+        self.global_contracts_registered_by_code_hash.remove(&name);
+        PromiseOrValue::Promise(
+            Self::ext_self().with_static_gas(Gas::from_tgas(3)).fail_global_contract_deployment(),
+        )
+    }
+
+    /// Releases `name` if the deployment failed, then fails the transaction.
+    #[private]
+    pub fn on_global_contract_deployed_by_account_id(
+        &mut self,
+        name: String,
+        #[callback_result] result: Result<(), PromiseError>,
+    ) -> PromiseOrValue<()> {
+        if result.is_ok() {
+            return PromiseOrValue::Value(());
+        }
+        self.global_contracts_registered_by_account_id.remove(&name);
+        PromiseOrValue::Promise(
+            Self::ext_self().with_static_gas(Gas::from_tgas(3)).fail_global_contract_deployment(),
+        )
+    }
+
+    /// Fails the transaction after a failed deployment has been cleaned up.
+    #[private]
+    pub fn fail_global_contract_deployment(&self) {
+        env::panic_str("Global contract deployment failed")
     }
 
     /// Use an existing global contract by its code hash
@@ -102,16 +187,6 @@ impl GlobalFactoryContract {
         ext_status_message::ext(account_id).set_status(message).detach();
     }
 
-    /// Example of complex call using global contracts
-    pub fn complex_global_call(&mut self, account_id: AccountId, message: String) -> Promise {
-        // 1) call global status_message to record a message from the signer.
-        // 2) call global status_message to retrieve the message of the signer.
-        // 3) return that message as its own result.
-        ext_status_message::ext(account_id.clone())
-            .set_status(message)
-            .then(Self::ext_self().get_result(account_id))
-    }
-
     #[handle_result]
     pub fn get_result(
         &self,
@@ -123,56 +198,14 @@ impl GlobalFactoryContract {
             Err(_) => Err("Failed to set status"),
         }
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use near_sdk::test_utils::{VMContextBuilder, accounts};
-    use near_sdk::{AccountId, testing_env};
-
-    fn get_context(predecessor_account_id: AccountId) -> near_sdk::VMContext {
-        VMContextBuilder::new()
-            .current_account_id(accounts(0))
-            .signer_account_id(predecessor_account_id.clone())
-            .predecessor_account_id(predecessor_account_id)
-            .build()
-    }
-
-    #[test]
-    fn test_deploy_global_contract() {
-        let context = get_context(accounts(1));
-        testing_env!(context);
-
-        let mut contract = GlobalFactoryContract::default();
-        let code = vec![0u8; 100]; // Mock bytecode
-
-        contract.deploy_global_contract("test_contract".to_string(), code.clone().into()).detach();
-
-        // Check that the contract was recorded
-        let stored_hash = contract.get_global_contract_hash("test_contract".to_string());
-        assert!(stored_hash.is_some());
-
-        let expected_hash = near_sdk::env::sha256_array(&code);
-        assert_eq!(stored_hash.unwrap(), expected_hash);
-    }
-
-    #[test]
-    fn test_list_global_contracts() {
-        let context = get_context(accounts(1));
-        testing_env!(context);
-
-        let mut contract = GlobalFactoryContract::default();
-        let code = vec![0u8; 100];
-
-        contract.deploy_global_contract("test_contract".to_string(), code.clone().into()).detach();
-
-        let contracts = contract.get_global_contracts_registered_by_code_hash();
-
-        let expected_hash: Base58CryptoHash =
-            "EoFMvgbdQttJ3vLsVBcgZaWbhEGrJnpqda85qtbu7LbL".parse().unwrap();
-        assert_eq!(contracts.len(), 1);
-        assert_eq!(contracts[0].0, "test_contract");
-        assert_eq!(contracts[0].1, expected_hash);
+    /// Example of complex call using global contracts
+    pub fn complex_global_call(&mut self, account_id: AccountId, message: String) -> Promise {
+        // 1) call global status_message to record a message from the signer.
+        // 2) call global status_message to retrieve the message of the signer.
+        // 3) return that message as its own result.
+        ext_status_message::ext(account_id.clone())
+            .set_status(message)
+            .then(Self::ext_self().get_result(account_id))
     }
 }

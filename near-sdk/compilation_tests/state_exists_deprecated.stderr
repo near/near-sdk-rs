@@ -1,0 +1,11 @@
+error: use of deprecated function `near_sdk::env::state_exists`: checks only the default `STATE` key; use `ContractState::state_exists` and `ContractState::state_read` on the contract type
+ --> compilation_tests/state_exists_deprecated.rs:4:20
+  |
+4 |     near_sdk::env::state_exists();
+  |                    ^^^^^^^^^^^^
+  |
+note: the lint level is defined here
+ --> compilation_tests/state_exists_deprecated.rs:1:9
+  |
+1 | #![deny(deprecated)]
+  |         ^^^^^^^^^^

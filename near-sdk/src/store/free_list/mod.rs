@@ -171,6 +171,27 @@ where
         prev.into_value()
     }
 
+    /// Moves the last value into the slot emptied by the latest [`remove`](Self::remove) and
+    /// drops the last slot. `relink(list, from, to)` updates the caller's index of that value.
+    /// Nothing is released if it returns `false`, or if the last slot is an older empty one.
+    #[cfg(feature = "unstable")]
+    pub(crate) fn release_removed(
+        &mut self,
+        relink: impl FnOnce(&mut Self, FreeListIndex, FreeListIndex) -> bool,
+    ) {
+        let Some(hole) = self.first_free else { return };
+        let last = self.elements.len() - 1;
+        let Some(Slot::Empty { next_free }) = self.elements.get(hole.0) else {
+            env::panic_str(ERR_INCONSISTENT_STATE)
+        };
+        let next_free = *next_free;
+        let occupied = matches!(self.elements.get(last), Some(Slot::Occupied(_)));
+        if hole.0 == last || (occupied && relink(self, FreeListIndex(last), hole)) {
+            self.elements.swap_remove(hole.0);
+            self.first_free = next_free;
+        }
+    }
+
     /// Generates iterator for shared references to each value in the bucket.
     pub fn iter(&self) -> Iter<'_, T> {
         Iter::new(self)

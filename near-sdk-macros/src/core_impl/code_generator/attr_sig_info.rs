@@ -246,6 +246,7 @@ impl AttrSigInfo {
                     BindgenArgType::Callback { ty: CallbackBindgenArgType::Arg, max_bytes } => {
                         let error_msg = format!("Callback computation {idx} was not successful");
                         let invocation = deserialize_data(serializer_ty);
+                        let max_bytes = max_bytes_or_unlimited(max_bytes);
                         quote! {
                             #acc
                             let #mutability #ident: #ty = {
@@ -269,6 +270,24 @@ impl AttrSigInfo {
                             )
                             .into_compile_error();
                         };
+                        if max_bytes.is_none()
+                            && matches!(ok_type, syn::Type::Tuple(tuple) if tuple.elems.is_empty())
+                        {
+                            // Status only: a limit of 0 reports a reply that has bytes as
+                            // `TooLong` without copying it, and any successful reply is `Ok(())`.
+                            return quote! {
+                                #acc
+                                let #mutability #ident: #ty =
+                                    match ::near_sdk::env::promise_result_checked(#idx, 0) {
+                                        ::std::result::Result::Ok(_)
+                                        | ::std::result::Result::Err(::near_sdk::PromiseError::TooLong(_)) => {
+                                            ::std::result::Result::Ok(())
+                                        }
+                                        ::std::result::Result::Err(e) => ::std::result::Result::Err(e),
+                                    };
+                            };
+                        }
+                        let max_bytes = max_bytes_or_unlimited(max_bytes);
                         let deserialize = deserialize_data(serializer_ty);
                         let deserialization_tweak = match ok_type {
                             // The unit type in this context is a bit special because functions
@@ -320,6 +339,7 @@ impl AttrSigInfo {
             })
             .fold(TokenStream2::new(), |acc, (arg, max_bytes)| {
                 let ArgInfo { mutability, ident, ty, .. } = arg;
+                let max_bytes = max_bytes_or_unlimited(max_bytes);
                 let invocation = deserialize_data(&arg.serializer_ty);
                 quote! {
                     #acc
@@ -335,6 +355,10 @@ impl AttrSigInfo {
     }
 }
 
+fn max_bytes_or_unlimited(max_bytes: &Option<syn::Expr>) -> TokenStream2 {
+    max_bytes.as_ref().map_or_else(|| quote! { usize::MAX }, |max_bytes| quote! { #max_bytes })
+}
+
 fn deserialize_data(ty: &SerializerType) -> TokenStream2 {
     match ty {
         SerializerType::JSON => quote! {
@@ -345,5 +369,41 @@ fn deserialize_data(ty: &SerializerType) -> TokenStream2 {
             ::near_sdk::borsh::BorshDeserialize::try_from_slice(&data)
                 .unwrap_or_else(|e| ::near_sdk::env::panic_str(&format!("Failed to deserialize callback using Borsh. Error: `{e}`")))
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::core_impl::info_extractor::ImplItemMethodInfo;
+
+    #[test]
+    fn unbounded_unit_callback_result_reads_status_only() {
+        let read = |attr: &str| {
+            let method = format!("pub fn method(&self, {attr} x: Result<(), PromiseError>) {{}}");
+            let hello = syn::parse_str("Hello").unwrap();
+            let info = ImplItemMethodInfo::new(&mut syn::parse_str(&method).unwrap(), None, hello);
+            info.unwrap().unwrap().attr_signature_info.callback_deserialization().to_string()
+        };
+        let unbounded = read("#[callback_result]");
+        assert!(unbounded.contains("promise_result_checked (0u64 , 0)"), "{unbounded}");
+        assert!(!unbounded.contains("data"), "{unbounded}");
+        let bounded = read("#[callback_result(max_bytes = 8)]");
+        assert!(bounded.contains("promise_result_checked (0u64 , 8)"), "{bounded}");
+        assert!(bounded.contains("if data . is_empty ()"), "{bounded}");
+    }
+
+    #[test]
+    fn second_callback_attribute_is_rejected() {
+        let mut method = syn::parse_quote! {
+            pub fn method(
+                &self,
+                #[callback_result(max_bytes = 1)]
+                #[callback_result]
+                x: Result<(), PromiseError>,
+            ) {
+            }
+        };
+        let info = ImplItemMethodInfo::new(&mut method, None, syn::parse_quote!(Hello));
+        assert!(info.err().unwrap().to_string().contains("only one callback attribute"));
     }
 }

@@ -1,0 +1,5 @@
+error: `__external_call` must be `pub` to be exported: otherwise every external call fails with `MethodNotFound`.
+  --> compilation_tests/external_call_not_pub.rs:11:8
+   |
+11 |     fn __external_call(&mut self) {}
+   |        ^^^^^^^^^^^^^^^

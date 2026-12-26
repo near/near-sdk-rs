@@ -12,10 +12,13 @@ use serde_with::base64::Base64;
 ///
 /// The account id is SHA3-256 over exactly these bytes. Use
 /// `try_derive_account_id` (requires `borsh`) to check deserialization and canonical
-/// encoding before presenting an address for funding. Wrapping bytes in this type does not
-/// validate them. Non-canonical bytes must be rejected, not silently normalized to another id.
+/// encoding before presenting an address for funding, or
+/// [`derive_account_id_unchecked`](Self::derive_account_id_unchecked) for bytes you produced or
+/// already validated. Wrapping bytes in this type does not validate them. Non-canonical bytes must
+/// be rejected, not silently normalized to another id.
 /// Code forwarding a state init (a factory, relayer or wallet contract) must preserve the bytes.
-/// Opaque forwarding also works for versions this crate predates; local validation does not.
+/// Opaque forwarding also works for versions this crate predates, and so does validation in
+/// contracts, which asks the host; off-chain validation does not.
 ///
 /// Mirrors nearcore's `near_primitives_core::universal_state_init::RawStateInit`: borsh writes a
 /// `u32` length prefix and the bytes (how the action carries it as a field), and JSON is a single
@@ -53,45 +56,107 @@ impl RawStateInit {
     /// opaque bytes; their contents are not normalized or validated.
     ///
     /// This is the check nearcore applies from protocol version 88 on (`from_raw_strict`), and
-    /// the errors match the statuses `universal_state_init_to_account_id` reports. It is local,
-    /// though: it knows only this crate's state-init versions, and it does not establish that
-    /// initialization will succeed on a particular network (limits, code availability and
-    /// funding still apply). Contracts forwarding future versions should ask the host.
+    /// the errors match the statuses `universal_state_init_to_account_id` reports. It does not
+    /// establish that initialization will succeed on a particular network (limits, code
+    /// availability and funding still apply).
+    ///
+    /// In contract builds (`--cfg near`, set by `cargo-near`) the host decides, through
+    /// `universal_state_init_to_account_id`, so a deployed contract accepts state-init versions
+    /// added to the protocol after it was built (the call needs protocol version 88+, like every
+    /// universal-account host function). Elsewhere the check is local and knows only this crate's
+    /// versions.
     ///
     /// Requires the `borsh` feature.
     #[cfg(feature = "borsh")]
     pub fn validate_canonical(&self) -> Result<(), StateInitError> {
-        let decoded = UniversalStateInit::try_from(self).map_err(|_| StateInitError::Malformed)?;
-        if decoded.to_raw() != *self {
-            return Err(StateInitError::NonCanonical);
+        #[cfg(near)]
+        {
+            self.host_derive_account_id().map(drop)
         }
-        Ok(())
+        #[cfg(not(near))]
+        {
+            let decoded =
+                UniversalStateInit::try_from(self).map_err(|_| StateInitError::Malformed)?;
+            if decoded.to_raw() != *self {
+                return Err(StateInitError::NonCanonical);
+            }
+            Ok(())
+        }
     }
 
     /// Validates deserialization and canonicity, then derives the `0u` account id from the
     /// original bytes using SHA3-256 and Crockford base32.
     ///
-    /// Use this before displaying an address for funding. Errors leave the original bytes
-    /// unchanged; they are never normalized into a different account. See
-    /// [`validate_canonical`](Self::validate_canonical) for the scope of validation.
+    /// Use this on bytes you were handed, before displaying an address for funding or creating
+    /// the account. Errors leave the original bytes unchanged; they are never normalized into a
+    /// different account. See [`validate_canonical`](Self::validate_canonical) for the scope of
+    /// validation and which side decides it.
     ///
     /// Requires the `borsh` feature.
     #[cfg(feature = "borsh")]
     pub fn try_derive_account_id(&self) -> Result<near_account_id::AccountId, StateInitError> {
-        self.validate_canonical()?;
-        Ok(self.hash_account_id())
+        #[cfg(near)]
+        {
+            self.host_derive_account_id()
+        }
+        #[cfg(not(near))]
+        {
+            self.validate_canonical()?;
+            Ok(self.derive_account_id_unchecked())
+        }
     }
 
-    /// SHA3-256 over exactly these bytes, encoded as a `0u` id. Callers validate first.
+    /// The `0u` account id these bytes would create, without checking that they are a valid,
+    /// canonical state init.
+    ///
+    /// This is SHA3-256 over exactly these bytes, encoded as `0u` + Crockford base32, the same in
+    /// contracts and off-chain. It does not decode the bytes, so it works for any version and
+    /// costs one hash.
+    ///
+    /// Only use it on bytes you encoded yourself (from a [`UniversalStateInit`], which always
+    /// encodes canonically) or already checked with `try_derive_account_id` (requires `borsh`).
+    /// For malformed or non-canonical bytes it still returns an id, but the chain rejects those
+    /// bytes and no valid state init hashes to that id, so the account can never be created and
+    /// anything sent to it is lost.
     ///
     /// [`near_digest::sha3::Sha3_256`] is the `sha3_256` host function in contract builds
     /// (`--cfg near`, set by `cargo-near`) and pure Rust elsewhere, with identical output.
-    #[cfg(feature = "borsh")]
-    fn hash_account_id(&self) -> near_account_id::AccountId {
+    pub fn derive_account_id_unchecked(&self) -> near_account_id::AccountId {
         use near_digest::Digest;
 
         let hash: [u8; 32] = near_digest::sha3::Sha3_256::digest(&self.0).into();
         universal_account_id_from_hash(&hash)
+    }
+
+    /// Asks the host (`universal_state_init_to_account_id`) to validate these bytes and derive
+    /// their id, so versions newer than this crate are judged by the protocol, not by us.
+    #[cfg(all(near, feature = "borsh"))]
+    fn host_derive_account_id(&self) -> Result<near_account_id::AccountId, StateInitError> {
+        const REGISTER: u64 = u64::MAX - 2;
+
+        // SAFETY: the pointer and length describe `self.0`, which outlives the call.
+        let status = unsafe {
+            near_sys::universal_state_init_to_account_id(
+                self.0.len() as u64,
+                self.0.as_ptr() as u64,
+                REGISTER,
+            )
+        };
+        match status {
+            0 => {}
+            1 => return Err(StateInitError::Malformed),
+            2 => return Err(StateInitError::NonCanonical),
+            _ => unreachable!("unknown `universal_state_init_to_account_id` status"),
+        }
+        // SAFETY: status 0 means the host wrote the id to `REGISTER`.
+        let len = unsafe { near_sys::register_len(REGISTER) };
+        let mut id = vec![0u8; len as usize];
+        // SAFETY: `id` is `len` bytes, the length of the id in `REGISTER`.
+        unsafe { near_sys::read_register(REGISTER, id.as_mut_ptr() as u64) };
+        let id = String::from_utf8(id).unwrap_or_else(|_| unreachable!());
+        // The host only returns `0u` + 52 base32 symbols, a valid account id.
+        #[allow(deprecated)]
+        Ok(near_account_id::AccountId::new_unvalidated(id))
     }
 }
 
@@ -144,7 +209,8 @@ impl From<UniversalStateInitV1> for RawStateInit {
 ///
 /// Mirrors nearcore's `near_primitives_core::universal_state_init::StateInitError`. The host
 /// function `universal_state_init_to_account_id` reports these as exit statuses `1` and `2`, and
-/// [`RawStateInit::validate_canonical`] returns them for the versions this crate knows.
+/// `RawStateInit::validate_canonical` (requires `borsh`) returns them: from the host in contracts,
+/// from a local check that knows only this crate's versions elsewhere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StateInitError {
     /// The bytes do not decode into a `UniversalStateInit`: malformed, truncated, trailing
@@ -286,6 +352,7 @@ const _: () = {
     schemars(crate = "::schemars_v0_8")
 )]
 #[cfg_attr(feature = "abi", derive(borsh::BorshSchema))]
+#[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
 #[repr(u8)]
 pub enum UniversalStateInit {
     /// Version 1: see [`UniversalStateInitV1`].
@@ -311,6 +378,7 @@ pub enum UniversalStateInit {
     schemars(crate = "::schemars_v0_8")
 )]
 #[cfg_attr(feature = "abi", derive(borsh::BorshSchema))]
+#[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
 pub struct UniversalStateInitV1 {
     /// Contract code, or `None` for a key-only account.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
@@ -375,6 +443,15 @@ impl UniversalStateInitV1 {
         self
     }
 
+    /// Adds key/value entries to the initial storage, such as a contract's pre-serialized state.
+    /// A later entry replaces an earlier one with the same key, as with
+    /// [`with_data_entry`](Self::with_data_entry).
+    #[inline]
+    pub fn with_data(mut self, entries: impl IntoIterator<Item = (Vec<u8>, Vec<u8>)>) -> Self {
+        self.data.extend(entries);
+        self
+    }
+
     /// Adds a full-access key. Accepts a `PublicKey` (ML-DSA-65 keys are hashed into their
     /// on-trie handle) or a ready-made [`PublicKeyHandle`].
     #[inline]
@@ -430,20 +507,27 @@ impl UniversalStateInit {
     /// ([`RawStateInit::try_derive_account_id`]) and forward them unchanged, never decode and
     /// re-encode.
     ///
+    /// Same id as `self.to_raw().derive_account_id_unchecked()`, but off-chain the encoding is
+    /// hashed as it is written instead of being collected first.
+    ///
     /// # Availability
     ///
     /// Requires the `borsh` feature. Uses the SHA3-256 host function with `--cfg near`, pure
-    /// Rust hashing otherwise. No decoding is needed because typed encoding is canonical.
+    /// Rust hashing otherwise. No validation is needed because typed encoding is canonical.
     #[cfg(feature = "borsh")]
     pub fn derive_account_id(&self) -> near_account_id::AccountId {
-        self.to_raw().hash_account_id()
+        use near_digest::Digest;
+
+        let mut hasher = digest_io::IoWrapper(near_digest::sha3::Sha3_256::new());
+        borsh::to_writer(&mut hasher, self).unwrap_or_else(|_| unreachable!());
+        let hash: [u8; 32] = hasher.0.finalize().into();
+        universal_account_id_from_hash(&hash)
     }
 }
 
 /// `0u` followed by the 32-byte hash in lowercase Crockford base32: 52 symbols, most significant
 /// bit first, 5 bits per symbol, the last symbol carrying one data bit and four zero bits. Same as
 /// nearcore's 0u encoder.
-#[cfg(feature = "borsh")]
 fn universal_account_id_from_hash(hash: &[u8; 32]) -> near_account_id::AccountId {
     const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 

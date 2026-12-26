@@ -7,6 +7,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.33.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.32.1...near-sdk-v5.33.0) - 2026-12-18
+
+### Added
+
+- *(events)* support plain data in NEP-297 events ([#1729](https://github.com/near/near-sdk-rs/pull/1729))
+
+### Fixed
+
+- *(macros)* write the root state after dropping the contract ([#1731](https://github.com/near/near-sdk-rs/pull/1731))
+- *(macros)* do not drop a default-built state in `&self` methods ([#1730](https://github.com/near/near-sdk-rs/pull/1730))
+- *(collections)* return None from TreeMap Cursor::last when exhausted ([#1727](https://github.com/near/near-sdk-rs/pull/1727))
+- *(macros)* mark #[private] methods as call in the ABI ([#1733](https://github.com/near/near-sdk-rs/pull/1733))
+- *(macros)* keep generated wasm exports out of the contract's namespace
+- *(macros)* call a trait-impl `#[init]` method through its trait
+- *(macros)* reject contract methods named like a toolchain symbol
+- *(macros)* make `#[callback_result]` outcomes safe to act on for untrusted callees
+- *(near-sdk-core)* read only the `Allowance` value when Borsh-deserializing
+- deprecate `env::state_exists`, which ignores a custom state key
+- *(collections)* stop TreeMap cursor `nth` at the end of the range
+- *(store)* release storage when `TreeMap::remove` frees a node
+- *(store)* start a nested `LazyOption` empty, keep `new(key, None)` as it was
+
+### Other
+
+- *(store)* drop a redundant link target in the `nested` module docs ([#1738](https://github.com/near/near-sdk-rs/pull/1738))
+
+### Changed
+
+- `Nep297Event::new` now nests the entire payload under `data`. For payloads that already serialize an `event` field and optional `data`, switch to `Nep297Event::new_tagged` with the same arguments to preserve the log format. `#[near(event_json)]` handles this automatically.
+
+## [5.32.1](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.32.0...near-sdk-v5.32.1) - 2026-12-09
+
+### Added
+
+- remove feature gate from refund_to APIs ([#1717](https://github.com/near/near-sdk-rs/pull/1717))
+- `From<&AccountId>` and `From<&AccountIdRef>` for `GlobalContractId` in `near-global-contracts` ([#1718](https://github.com/near/near-sdk-rs/pull/1718))
+
+### Changed
+
+- faster, smaller base58 for `PublicKey`, `PublicKeyHandle` and `Base58CryptoHash` in `near-sdk-core`; parsing an `ml-dsa-65` key drops from about 54 TGas to about 3 TGas ([#1716](https://github.com/near/near-sdk-rs/pull/1716))
+
+### Fixed
+
+- *(store)* reject aliasing iter_mut when a key's Ord disagrees with Borsh ([#1658](https://github.com/near/near-sdk-rs/pull/1658))
+- *(store)* keep cached values behind raw pointers so iter_mut refs stay valid ([#1657](https://github.com/near/near-sdk-rs/pull/1657))
+
+## [5.32.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.31.0...near-sdk-v5.32.0) - 2026-12-08
+
+### Added
+
+- nearcore 2.15 (0.39 deps, external contract calls) ([#1688](https://github.com/near/near-sdk-rs/pull/1688))
+- *(near-global-contracts)* unchecked raw 0u derive, host-validated try_derive ([#1714](https://github.com/near/near-sdk-rs/pull/1714))
+- `schemars-v1` feature for `near-global-contracts` and `near-sdk-core` ([#1693](https://github.com/near/near-sdk-rs/pull/1693))
+
+### Changed
+
+- `test_utils::VMContext` has a new public `origin: CallOrigin` field, so code that builds `VMContext` with a struct literal must set it (`VMContextBuilder` sets it for you) ([#1688](https://github.com/near/near-sdk-rs/pull/1688))
+
+### Fixed
+
+- *(macros)* reject a second #[callback_vec] parameter in every build ([#1695](https://github.com/near/near-sdk-rs/pull/1695))
+
+## [5.31.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.30.2...near-sdk-v5.31.0) - 2026-12-03
+
+### Added
+- add `PrefixedSha256` and better nesting API: ([8435db5](https://github.com/near/near-sdk-rs/commit/8435db51adbd77483e61535a7acd578d144621ff))
+
+### Fixed
+
+- use the callback vector serializer in contract ABIs ([#1697](https://github.com/near/near-sdk-rs/pull/1697))
+
+### Other
+
+- *(examples)* migrate all example tests from near-workspaces to near-kit + near-sandbox ([#1692](https://github.com/near/near-sdk-rs/pull/1692))
+- centralize shared workspace dependencies ([#1678](https://github.com/near/near-sdk-rs/pull/1678))
+- building with rustc 1.100 updates (no sdk MSRV bump) ([#1689](https://github.com/near/near-sdk-rs/pull/1689))
+
 ## [5.30.2](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.30.1...near-sdk-v5.30.2) - 2026-11-13
 
 ### Fixed

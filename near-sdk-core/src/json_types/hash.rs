@@ -1,3 +1,4 @@
+use crate::types::base58;
 use bs58::decode::Error as B58Error;
 use near_crypto_hash::CryptoHash;
 use std::convert::TryFrom;
@@ -83,7 +84,7 @@ impl schemars_v0_8::JsonSchema for Base58CryptoHash {
 
 impl From<&Base58CryptoHash> for String {
     fn from(hash: &Base58CryptoHash) -> Self {
-        bs58::encode(&hash.0).into_string()
+        base58::encode(&hash.0)
     }
 }
 
@@ -107,13 +108,10 @@ impl std::str::FromStr for Base58CryptoHash {
     type Err = ParseCryptoHashError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let mut crypto_hash: CryptoHash = Default::default();
-        let size = bs58::decode(value).onto(&mut crypto_hash)?;
-        if size != std::mem::size_of::<CryptoHash>() {
-            return Err(ParseCryptoHashError {
-                kind: ParseCryptoHashErrorKind::InvalidLength(size),
-            });
-        }
+        let bytes = base58::decode_bounded(value, std::mem::size_of::<CryptoHash>())?;
+        let crypto_hash = CryptoHash::try_from(bytes.as_slice()).map_err(|_| {
+            ParseCryptoHashError { kind: ParseCryptoHashErrorKind::InvalidLength(bytes.len()) }
+        })?;
         Ok(Self(crypto_hash))
     }
 }

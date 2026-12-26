@@ -42,7 +42,6 @@ pub struct VMContext {
     /// If this execution is the result of direct execution of transaction then it
     /// is equal to `signer_account_id`.
     pub predecessor_account_id: AccountId,
-    #[cfg(feature = "deterministic-account-ids")]
     /// Where balance refunds after failure should go. Usually the same as
     /// `predecessor_account_id` but may have been changed by the predecessor
     /// via host function `promise_set_refund_to`.
@@ -81,6 +80,36 @@ pub struct VMContext {
     /// How many `DataReceipt`'s should receive this execution result. This should be empty if
     /// this function call is a part of a batch and it is not the last action.
     pub output_data_receivers: Vec<AccountId>,
+    /// What started the chain of receipts this execution belongs to: a transaction, as usual, or
+    /// an external contract call. See [`CallOrigin`].
+    pub origin: CallOrigin,
+}
+
+/// What started the chain of receipts an execution belongs to.
+///
+/// An external contract call ([NEP-667]) carries no signer key. Its contract's
+/// `__external_call` runs with no predecessor and no prepaid gas, and the receipts its promises
+/// lead to carry no signer key either. The mocked blockchain runs the host functions the way
+/// nearcore does in each case, so a unit test can check that a contract handles it.
+///
+/// [NEP-667]: https://github.com/near/NEPs/pull/667
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CallOrigin {
+    /// A transaction signed with an access key, which is
+    /// [`signer_account_pk`](VMContext::signer_account_pk).
+    #[default]
+    Transaction,
+    /// The run of `__external_call` in an external contract call. `signer_account_id` and
+    /// `refund_to_account_id` return the current account, and `predecessor_account_id`,
+    /// `signer_account_pk`, `prepaid_gas`, `random_seed` and the yield-creating host functions
+    /// abort. The call can't carry a deposit, and a function call promise gets only its static
+    /// gas: gas weights are ignored.
+    ExternalCall,
+    /// A receipt an external call's promises led to, at any depth. The contract that accepted
+    /// the call is the signer, which [`signer_account_id`](VMContext::signer_account_id) should
+    /// name, and `signer_account_pk` aborts. Everything else works as usual.
+    ExternalCallChain,
 }
 
 impl VMContext {
@@ -110,7 +139,7 @@ impl VMContextBuilder {
                 random_seed: [0u8; 32],
                 view_config: None,
                 output_data_receivers: vec![],
-                #[cfg(feature = "deterministic-account-ids")]
+                origin: CallOrigin::Transaction,
                 refund_to_account_id: bob(),
                 #[cfg(feature = "deterministic-account-ids")]
                 account_contract: AccountContract::None,
@@ -189,7 +218,6 @@ impl VMContextBuilder {
         self
     }
 
-    #[cfg(feature = "deterministic-account-ids")]
     pub fn refund_to_account_id(&mut self, beneficiary_id: AccountId) -> &mut Self {
         self.context.refund_to_account_id = beneficiary_id;
         self
@@ -207,6 +235,20 @@ impl VMContextBuilder {
         } else {
             None
         };
+        self
+    }
+
+    /// Sets what started the chain of receipts this execution belongs to.
+    ///
+    /// ```
+    /// use near_sdk::test_utils::{CallOrigin, VMContextBuilder};
+    /// use near_sdk::{env, testing_env};
+    ///
+    /// testing_env!(VMContextBuilder::new().origin(CallOrigin::ExternalCall).build());
+    /// assert_eq!(env::signer_account_id(), env::current_account_id());
+    /// ```
+    pub fn origin(&mut self, origin: CallOrigin) -> &mut Self {
+        self.context.origin = origin;
         self
     }
 

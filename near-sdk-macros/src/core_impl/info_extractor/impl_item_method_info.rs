@@ -20,13 +20,16 @@ impl ImplItemMethodInfo {
         impl_trait: Option<Path>,
         struct_type: Type,
     ) -> syn::Result<Option<Self>> {
-        let ImplItemMethod { attrs, sig, .. } = original;
+        let ImplItemMethod { attrs, sig, block, .. } = original;
         utils::sig_is_supported(sig)?;
         if impl_trait.is_some() || matches!(original.vis, Visibility::Public(_)) {
+            super::export_name::check_export_name(attrs, &sig.ident, block);
             let source_type = &struct_type.to_token_stream();
             let attr_signature_info = AttrSigInfo::new(attrs, sig, source_type)?;
+            super::check_external_call_method(&attr_signature_info)?;
             Ok(Some(Self { attr_signature_info, struct_type, impl_trait }))
         } else {
+            super::check_external_call_visibility(&sig.ident)?;
             Ok(None)
         }
     }
@@ -111,5 +114,31 @@ mod tests {
         let actual = ImplItemMethodInfo::new(&mut method, None, impl_type).map(|_| ()).unwrap_err();
         let expected = "View function can't be payable.";
         assert_eq!(expected.to_string(), actual.to_string());
+    }
+
+    #[test]
+    fn two_callback_vec_arguments_fail() {
+        let impl_type: Type = syn::parse_str("Hello").unwrap();
+        let mut method: ImplItemMethod = parse_quote! {
+            pub fn method(&self, #[callback_vec] a: Vec<u64>, #[callback_vec] b: Vec<u64>) { }
+        };
+        let actual = ImplItemMethodInfo::new(&mut method, None, impl_type).map(|_| ()).unwrap_err();
+        let expected = "A function can only have one #[callback_vec] parameter.";
+        assert_eq!(expected, actual.to_string());
+    }
+
+    #[test]
+    fn every_extra_callback_vec_argument_is_reported() {
+        let impl_type: Type = syn::parse_str("Hello").unwrap();
+        let mut method: ImplItemMethod = parse_quote! {
+            pub fn method(
+                &self,
+                #[callback_vec] a: Vec<u64>,
+                #[callback_vec] b: Vec<u64>,
+                #[callback_vec] c: Vec<u64>,
+            ) { }
+        };
+        let actual = ImplItemMethodInfo::new(&mut method, None, impl_type).map(|_| ()).unwrap_err();
+        assert_eq!(actual.into_iter().count(), 2);
     }
 }
