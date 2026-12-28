@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.33.0...near-sdk-v6.0.0) - 2026-12-28
+
+### Fixed
+
+- *(macros)* leave methods removed by `#[cfg]` out of the ABI ([#1747](https://github.com/near/near-sdk-rs/pull/1747))
+- *(near-sdk-macros)* [**breaking**] apply json(...) serializer parameters ([#1702](https://github.com/near/near-sdk-rs/pull/1702))
+- *(macros)* use the plain name of raw identifiers in calls and the ABI ([#1746](https://github.com/near/near-sdk-rs/pull/1746))
+- *(macros)* support method lifetimes in generated ABI types ([#1741](https://github.com/near/near-sdk-rs/pull/1741))
+- *(macros)* mark methods with callback arguments as call in the ABI ([#1748](https://github.com/near/near-sdk-rs/pull/1748))
+
+### Other
+
+- Preserve Borsh enum discriminants in NearSchema ([#1698](https://github.com/near/near-sdk-rs/pull/1698))
+- *(store)* fix broken links in the `nested` module docs on Rust 1.101 ([#1743](https://github.com/near/near-sdk-rs/pull/1743))
+
 ## [5.33.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.32.1...near-sdk-v5.33.0) - 2026-12-18
 
 ### Added
