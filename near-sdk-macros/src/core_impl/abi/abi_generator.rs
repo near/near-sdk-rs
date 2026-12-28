@@ -92,6 +92,15 @@ impl ImplItemMethodInfo {
             MethodKind::View(view_method) if view_method.is_private => {
                 quote! { ::near_sdk::__private::AbiFunctionKind::Call }
             }
+            // Callback arguments read promise results, which view calls can't access either.
+            MethodKind::View(_)
+                if attr_signature_info
+                    .args
+                    .iter()
+                    .any(|arg| matches!(arg.bindgen_ty, BindgenArgType::Callback { .. })) =>
+            {
+                quote! { ::near_sdk::__private::AbiFunctionKind::Call }
+            }
             MethodKind::View(_) => quote! { ::near_sdk::__private::AbiFunctionKind::View },
             MethodKind::Call(_) => {
                 quote! { ::near_sdk::__private::AbiFunctionKind::Call }
@@ -384,6 +393,30 @@ mod tests {
         let impl_type: Type = syn::parse_str("Test").unwrap();
         let mut method = parse_quote! {
             pub fn method(&self, #[callback_unwrap] #[serializer(borsh)] x: &mut u64, #[serializer(borsh)] y: String, #[callback_unwrap] #[serializer(json)] z: Vec<u8>) { }
+        };
+        let method_info = ImplItemMethodInfo::new(&mut method, None, impl_type).unwrap().unwrap();
+        let actual = method_info.abi_struct();
+
+        local_insta_assert_snapshot!(pretty_print_fn_body_syn_str(actual));
+    }
+    
+    #[test]
+    fn test_generate_abi_callback_vec() {
+        let impl_type: Type = syn::parse_str("Test").unwrap();
+        let mut method = parse_quote! {
+            pub fn method(&self, #[callback_vec] x: Vec<String>) -> bool { }
+        };
+        let method_info = ImplItemMethodInfo::new(&mut method, None, impl_type).unwrap().unwrap();
+        let actual = method_info.abi_struct();
+
+        local_insta_assert_snapshot!(pretty_print_fn_body_syn_str(actual));
+    }
+    
+    #[test]
+    fn test_generate_abi_callback_no_self() {
+        let impl_type: Type = syn::parse_str("Test").unwrap();
+        let mut method = parse_quote! {
+            pub fn on_done(#[callback_result] value: Result<u64, PromiseError>) -> bool { }
         };
         let method_info = ImplItemMethodInfo::new(&mut method, None, impl_type).unwrap().unwrap();
         let actual = method_info.abi_struct();
