@@ -1,5 +1,6 @@
 use proc_macro2::{Group, Ident, TokenStream as TokenStream2, TokenTree};
 use quote::{format_ident, quote};
+use syn::ext::IdentExt;
 use syn::{Attribute, Expr, Generics, Lit::Str, Meta::NameValue, MetaNameValue, Type, parse_quote};
 
 use crate::core_impl::{
@@ -80,7 +81,7 @@ impl ImplItemMethodInfo {
     pub fn abi_struct(&self) -> TokenStream2 {
         let attr_signature_info = &self.attr_signature_info;
 
-        let function_name_str = attr_signature_info.ident.to_string();
+        let function_name_str = attr_signature_info.ident.unraw().to_string();
         let function_doc = match parse_rustdoc(&attr_signature_info.non_bindgen_attrs) {
             Some(doc) => quote! { ::std::option::Option::Some(::std::string::String::from(#doc)) },
             None => quote! { ::std::option::Option::None },
@@ -115,7 +116,7 @@ impl ImplItemMethodInfo {
         let mut callback_vec: Option<TokenStream2> = None;
         for arg in &attr_signature_info.args {
             let typ = &arg.ty;
-            let arg_name = arg.ident.to_string();
+            let arg_name = arg.ident.unraw().to_string();
             match arg.bindgen_ty {
                 BindgenArgType::Regular => {
                     let schema = generate_schema(typ, &arg.serializer_ty);

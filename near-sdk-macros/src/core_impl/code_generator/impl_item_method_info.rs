@@ -3,6 +3,7 @@ use crate::core_impl::{MethodKind, ReturnKind, utils};
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
 use syn::Receiver;
+use syn::ext::IdentExt;
 
 impl ImplItemMethodInfo {
     /// Generate wrapper method for the given method of the contract.
@@ -163,7 +164,8 @@ impl ImplItemMethodInfo {
 
         let reject_deposit_code = || {
             // If method is not payable, do a check to make sure that it doesn't consume deposit
-            let error = format!("Method {} doesn't accept deposit", self.attr_signature_info.ident);
+            let error =
+                format!("Method {} doesn't accept deposit", self.attr_signature_info.ident.unraw());
             quote! {
                 if ::near_sdk::env::attached_deposit().as_yoctonear() != 0 {
                     ::near_sdk::env::panic_str(#error);
@@ -194,7 +196,7 @@ impl ImplItemMethodInfo {
 
     fn private_check_tokens(&self) -> TokenStream2 {
         if self.attr_signature_info.is_private() {
-            let error = format!("Method {} is private", self.attr_signature_info.ident);
+            let error = format!("Method {} is private", self.attr_signature_info.ident.unraw());
             quote! {
                 if ::near_sdk::env::current_account_id() != ::near_sdk::env::predecessor_account_id() {
                     ::near_sdk::env::panic_str(#error);
