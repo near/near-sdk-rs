@@ -116,6 +116,7 @@ pub fn near(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut has_json = false;
 
     let mut borsh_attr = quote! {};
+    let mut json_attr = quote! {};
 
     match near_macro_args.serializers {
         Some(serializers) => {
@@ -131,7 +132,8 @@ pub fn near(attr: TokenStream, item: TokenStream) -> TokenStream {
                             if *ident == "json" {
                                 has_json = true;
                                 path.path = syn::Path::from(Ident::new("serde", Span::call_site()));
-                                call_expr.args.push(parse_quote! {crate=#string_serde_crate});
+                                json_attr.extend(quote! {#[#new_expr]});
+                                return;
                             } else if *ident == "borsh" {
                                 has_borsh = true;
                                 call_expr.args.push(parse_quote! {crate=#string_borsh_crate});
@@ -173,6 +175,7 @@ pub fn near(attr: TokenStream, item: TokenStream) -> TokenStream {
             )]
             #[derive(#near_sdk_crate::serde::Serialize, #near_sdk_crate::serde::Deserialize)]
             #[serde(crate = #string_serde_crate)]
+            #json_attr
         };
     }
 
@@ -442,6 +445,35 @@ pub fn derive_near_schema(#[allow(unused)] input: TokenStream) -> TokenStream {
         let (json_schema, borsh_schema) = (args.json.unwrap_or(false), args.borsh.unwrap_or(false));
         let mut input = derive_input.clone();
         input.attrs = args.attrs;
+
+        let is_enum = matches!(&input.data, syn::Data::Enum(_));
+        if is_enum {
+            // Data-carrying variants with explicit discriminants need a representation
+            // on the proxy regardless of which schema is derived.
+            input.attrs.extend(
+                derive_input.attrs.iter().filter(|attr| attr.path().is_ident("repr")).cloned(),
+            );
+        }
+
+        if borsh_schema && is_enum {
+            for attr in derive_input.attrs.iter().filter(|attr| attr.path().is_ident("borsh")) {
+                let options = match attr.parse_args_with(
+                    syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+                ) {
+                    Ok(options) => options,
+                    Err(err) => return err.to_compile_error().into(),
+                };
+
+                // The proxy's schema must use the same enum tags as the original type.
+                for option in
+                    options.iter().filter(|option| option.path().is_ident("use_discriminant"))
+                {
+                    input.attrs.push(parse_quote!(
+                        #[cfg_attr(not(target_arch = "wasm32"), borsh(#option))]
+                    ));
+                }
+            }
+        }
 
         let strip_unknown_attr = |attrs: &mut Vec<syn::Attribute>| {
             attrs.retain(|attr| {

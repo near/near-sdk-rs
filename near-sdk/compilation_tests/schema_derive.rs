@@ -77,16 +77,17 @@ pub fn no_schema_spec() {
     const_assert_impls!(UnitEnumNoSchemaSpec: !near_sdk::borsh::BorshSchema);
 
     #[derive(NearSchema)]
+    #[repr(u8)]
     #[serde(rename = "NoSchemaSpecENUM")]
     pub enum EnumNoSchemaSpec {
-        NoAttrs,
+        NoAttrs = 1,
         #[serde(rename = "serde_via_schemars")]
         Serde,
         #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
         Nested {
             #[serde(alias = "inner_inner_hehe")]
             nested: UnitEnumNoSchemaSpec,
-        },
+        } = 7,
     }
 
     const_assert_impls!(EnumNoSchemaSpec: near_sdk::schemars::JsonSchema);
@@ -122,16 +123,17 @@ pub fn json_schema_spec() {
 
     #[derive(NearSchema)]
     #[abi(json)]
+    #[repr(u8)]
     #[serde(rename = "NoSchemaSpecENUM")]
     pub enum EnumNoSchemaSpec {
-        NoAttrs,
+        NoAttrs = 1,
         #[serde(rename = "serde_via_schemars")]
         Serde,
         #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
         Nested {
             #[serde(alias = "inner_inner_hehe")]
             nested: UnitEnumNoSchemaSpec,
-        },
+        } = 7,
     }
 
     const_assert_impls!(EnumNoSchemaSpec: near_sdk::schemars::JsonSchema);

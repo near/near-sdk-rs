@@ -1,5 +1,6 @@
 use proc_macro2::{Group, Ident, TokenStream as TokenStream2, TokenTree};
 use quote::{format_ident, quote};
+use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
 use syn::{
     Attribute, Expr, Generics, Lit::Str, Meta, Meta::NameValue, MetaNameValue, Token, Type,
@@ -105,7 +106,7 @@ impl ImplItemMethodInfo {
     pub fn abi_struct(&self) -> TokenStream2 {
         let attr_signature_info = &self.attr_signature_info;
 
-        let function_name_str = attr_signature_info.ident.to_string();
+        let function_name_str = attr_signature_info.ident.unraw().to_string();
         let function_doc = match parse_rustdoc(&attr_signature_info.non_bindgen_attrs) {
             Some(doc) => quote! { ::std::option::Option::Some(::std::string::String::from(#doc)) },
             None => quote! { ::std::option::Option::None },
@@ -114,6 +115,15 @@ impl ImplItemMethodInfo {
         let kind = match &attr_signature_info.method_kind {
             // The private check reads the predecessor account, which view calls can't access.
             MethodKind::View(view_method) if view_method.is_private => {
+                quote! { ::near_sdk::__private::AbiFunctionKind::Call }
+            }
+            // Callback arguments read promise results, which view calls can't access either.
+            MethodKind::View(_)
+                if attr_signature_info
+                    .args
+                    .iter()
+                    .any(|arg| matches!(arg.bindgen_ty, BindgenArgType::Callback { .. })) =>
+            {
                 quote! { ::near_sdk::__private::AbiFunctionKind::Call }
             }
             MethodKind::View(_) => quote! { ::near_sdk::__private::AbiFunctionKind::View },
@@ -140,7 +150,7 @@ impl ImplItemMethodInfo {
         let mut callback_vec: Option<TokenStream2> = None;
         for arg in &attr_signature_info.args {
             let typ = &arg.ty;
-            let arg_name = arg.ident.to_string();
+            let arg_name = arg.ident.unraw().to_string();
             match arg.bindgen_ty {
                 BindgenArgType::Regular => {
                     let schema = generate_schema(typ, &arg.serializer_ty);
@@ -408,6 +418,30 @@ mod tests {
         let impl_type: Type = syn::parse_str("Test").unwrap();
         let mut method = parse_quote! {
             pub fn method(&self, #[callback_unwrap] #[serializer(borsh)] x: &mut u64, #[serializer(borsh)] y: String, #[callback_unwrap] #[serializer(json)] z: Vec<u8>) { }
+        };
+        let method_info = ImplItemMethodInfo::new(&mut method, None, impl_type).unwrap().unwrap();
+        let actual = method_info.abi_struct();
+
+        local_insta_assert_snapshot!(pretty_print_fn_body_syn_str(actual));
+    }
+    
+    #[test]
+    fn test_generate_abi_callback_vec() {
+        let impl_type: Type = syn::parse_str("Test").unwrap();
+        let mut method = parse_quote! {
+            pub fn method(&self, #[callback_vec] x: Vec<String>) -> bool { }
+        };
+        let method_info = ImplItemMethodInfo::new(&mut method, None, impl_type).unwrap().unwrap();
+        let actual = method_info.abi_struct();
+
+        local_insta_assert_snapshot!(pretty_print_fn_body_syn_str(actual));
+    }
+    
+    #[test]
+    fn test_generate_abi_callback_no_self() {
+        let impl_type: Type = syn::parse_str("Test").unwrap();
+        let mut method = parse_quote! {
+            pub fn on_done(#[callback_result] value: Result<u64, PromiseError>) -> bool { }
         };
         let method_info = ImplItemMethodInfo::new(&mut method, None, impl_type).unwrap().unwrap();
         let actual = method_info.abi_struct();
