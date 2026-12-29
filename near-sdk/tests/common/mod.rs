@@ -1,20 +1,25 @@
 //! Shared helpers for integration tests that need a sandbox-deployable wasm
 //! artifact for `tests/test-contracts/*`.
-//!
-//! Builds the wasm through `near_workspaces::compile_project`, which shells out
-//! to `cargo near build`. near-workspaces >= 0.22.4 (the dev-dependency floor)
-//! makes `compile_project` pass `skip_rust_version_check` internally, and near-sdk
-//! declares `package.metadata.near.min_protocol_version = 85` (which lifts
-//! cargo-near's rustc cap), so building these contracts with current toolchains
-//! works without any bypass.
 
 #![allow(dead_code)]
 
-/// Builds the wasm artifact for `tests/test-contracts/<name>/` and returns its bytes.
+/// Builds `tests/test-contracts/<name>/` with `cargo near build` and returns the wasm.
 pub async fn build_test_contract(name: &str) -> anyhow::Result<Vec<u8>> {
-    let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let project_dir = format!("{manifest_dir}/tests/test-contracts/{name}");
-    near_workspaces::compile_project(&project_dir)
-        .await
-        .map_err(|e| anyhow::anyhow!("compiling test-contract `{name}`: {e}"))
+    let manifest_path =
+        format!("{}/tests/test-contracts/{name}/Cargo.toml", env!("CARGO_MANIFEST_DIR"));
+
+    let artifact = tokio::task::spawn_blocking(move || {
+        cargo_near_build::build_with_cli(cargo_near_build::BuildOpts {
+            no_locked: true,
+            // The tests don't use the ABI. Generating it needs crates that aren't in Cargo.lock,
+            // so every build would query the crates.io index
+            no_abi: true,
+            manifest_path: Some(manifest_path.into()),
+            ..Default::default()
+        })
+    })
+    .await?
+    .map_err(|e| anyhow::anyhow!("compiling test-contract `{name}`: {e:?}"))?;
+
+    Ok(tokio::fs::read(&artifact).await?)
 }
