@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [6.0.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.33.0...near-sdk-v6.0.0) - 2026-12-29
+## [5.34.0](https://github.com/near/near-sdk-rs/compare/near-sdk-v5.33.0...near-sdk-v5.34.0) - 2026-12-29
 
 ### Fixed
 
