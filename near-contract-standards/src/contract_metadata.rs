@@ -1,5 +1,5 @@
 pub use build_info::BuildInfo;
-use near_sdk::serde::{Deserialize, Serialize};
+use near_sdk::serde::{Deserialize, Deserializer, Serialize};
 
 /// The struct provides information about deployed contract's source code and supported standards.
 ///
@@ -72,12 +72,20 @@ pub struct ContractSourceMetadata {
     /// # ;
     /// ```
     // it's a guess it was added as 1.1.0 of nep330, [nep330 1.1.0 standard recording](https://www.youtube.com/watch?v=pBLN9UyE6AA) actually discusses nep351
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub standards: Vec<Standard>,
     /// Optional details that are required for formal contract WASM build reproducibility verification
     ///
     /// This field is an addition of **1.2.0** **NEP-330** revision
     pub build_info: Option<BuildInfo>,
+}
+
+/// NEP-330 types `standards` as `Standard[]|null`, `null` is read as an empty list.
+fn null_as_empty<'de, D>(deserializer: D) -> Result<Vec<Standard>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Option::deserialize(deserializer).map(Option::unwrap_or_default)
 }
 
 /// NEAR Standard implementation descriptor following [NEP-330](https://github.com/near/NEPs/blob/master/neps/nep-0330.md)    
@@ -182,5 +190,41 @@ mod build_info {
         /// # ;
         /// ```
         pub output_wasm_path: Option<String>,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use near_sdk::serde_json;
+
+    #[test]
+    fn standards_null_is_empty() {
+        // `standards: Standard[]|null` in NEP-330
+        let metadata: ContractSourceMetadata = serde_json::from_str(
+            r#"{"version":"1.0.0","link":null,"standards":null,"build_info":null}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            metadata,
+            ContractSourceMetadata { version: Some("1.0.0".into()), ..Default::default() }
+        );
+    }
+
+    #[test]
+    fn standards_missing_is_empty() {
+        let metadata: ContractSourceMetadata =
+            serde_json::from_str(r#"{"version":"1.0.0","link":null}"#).unwrap();
+        assert!(metadata.standards.is_empty());
+    }
+
+    #[test]
+    fn standards_list_roundtrips() {
+        let metadata = ContractSourceMetadata {
+            standards: vec![Standard { standard: "nep330".into(), version: "1.3.0".into() }],
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&metadata).unwrap();
+        assert_eq!(serde_json::from_str::<ContractSourceMetadata>(&json).unwrap(), metadata);
     }
 }
