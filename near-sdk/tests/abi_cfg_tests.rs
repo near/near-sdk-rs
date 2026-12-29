@@ -32,6 +32,37 @@ impl Contract {
     pub fn only_in_wasm(&self) {}
 }
 
+// Each pair of blocks below starts with two versions of one method. The blocks need different
+// symbols, or this file does not build.
+#[near]
+impl Contract {
+    #[cfg(test)]
+    pub fn now(&self) {}
+
+    pub fn after_enabled(&self) {}
+}
+
+#[near]
+impl Contract {
+    #[cfg(not(test))]
+    pub fn now(&self) {}
+
+    pub fn after_disabled(&self) {}
+}
+
+// The ABI lists both versions of `by_target`, like it does for two versions in one block.
+#[near]
+impl Contract {
+    #[cfg(target_arch = "wasm32")]
+    pub fn by_target(&self) {}
+}
+
+#[near]
+impl Contract {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn by_target(&self) {}
+}
+
 #[test]
 fn abi_skips_methods_that_are_compiled_out() {
     unsafe extern "C" {

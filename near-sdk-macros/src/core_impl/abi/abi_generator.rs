@@ -1,5 +1,5 @@
 use proc_macro2::{Group, Ident, TokenStream as TokenStream2, TokenTree};
-use quote::{format_ident, quote};
+use quote::{ToTokens, format_ident, quote};
 use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
 use syn::{
@@ -27,8 +27,7 @@ pub fn generate(i: &ItemImplInfo) -> TokenStream2 {
         let function = m.abi_struct();
         quote! { #(#cfgs)* #function }
     });
-    let first_function_name = &i.methods[0].attr_signature_info.ident;
-    let near_abi_symbol = format_ident!("__near_abi_{}", first_function_name);
+    let near_abi_symbol = abi_symbol(&i.methods[0]);
     quote! {
         #[cfg(not(target_arch = "wasm32"))]
         const _: () = {
@@ -51,6 +50,27 @@ pub fn generate(i: &ItemImplInfo) -> TokenStream2 {
             }
         };
     }
+}
+
+/// Names the ABI symbol of an impl block after its first method and the conditions of that method.
+/// Two blocks can start with two `#[cfg]` versions of one method, and need different symbols.
+fn abi_symbol(first_method: &ImplItemMethodInfo) -> Ident {
+    let mut symbol = format_ident!("__near_abi_{}", first_method.attr_signature_info.ident);
+    for attr in &first_method.attr_signature_info.non_bindgen_attrs {
+        if !attr.path().is_ident("cfg") {
+            continue;
+        }
+        let mut condition = String::new();
+        for byte in attr.meta.to_token_stream().to_string().bytes() {
+            if byte.is_ascii_alphanumeric() {
+                condition.push(byte.into());
+            } else {
+                condition.push_str(&format!("_{byte:02x}"));
+            }
+        }
+        symbol = format_ident!("{symbol}_{condition}");
+    }
+    symbol
 }
 
 /// The ABI comes from a separate native dev build. Features apply to it too, and `--abi-features`
@@ -498,6 +518,41 @@ mod tests {
         let actual = method_info.abi_struct();
 
         local_insta_assert_snapshot!(pretty_print_fn_body_syn_str(actual));
+    }
+
+    fn abi_symbol(mut item_impl: syn::ItemImpl) -> String {
+        let item_impl_info = crate::core_impl::ItemImplInfo::new(&mut item_impl).unwrap();
+        super::abi_symbol(&item_impl_info.methods[0]).to_string()
+    }
+
+    #[test]
+    fn test_abi_symbol_without_cfg() {
+        let actual = abi_symbol(parse_quote! {
+            impl Test {
+                /// Docs
+                #[handle_result]
+                pub fn now(&self) -> Result<u64, String> { Ok(0) }
+            }
+        });
+
+        assert_eq!(actual, "__near_abi_now");
+    }
+
+    #[test]
+    fn test_abi_symbol_differs_by_cfg() {
+        let symbols = [
+            abi_symbol(parse_quote! { impl Test { pub fn now(&self) { } } }),
+            abi_symbol(parse_quote! { impl Test { #[cfg(test)] pub fn now(&self) { } } }),
+            abi_symbol(parse_quote! { impl Test { #[cfg(not(test))] pub fn now(&self) { } } }),
+            abi_symbol(parse_quote! { impl Test { #[cfg(feature = "a-b")] pub fn now(&self) { } } }),
+            abi_symbol(parse_quote! { impl Test { #[cfg(feature = "a_b")] pub fn now(&self) { } } }),
+            abi_symbol(parse_quote! { impl Test { #[cfg(test)] #[cfg(near)] pub fn now(&self) { } } }),
+        ];
+
+        for (i, symbol) in symbols.iter().enumerate() {
+            assert!(symbol.starts_with("__near_abi_now"), "{symbol}");
+            assert!(!symbols[..i].contains(symbol), "{symbol}");
+        }
     }
 
     #[test]
