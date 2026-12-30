@@ -52,6 +52,28 @@ pub use context::{CallOrigin, VMContextBuilder, accounts, testing_env_with_promi
 /// # }
 /// ```
 ///
+/// To test callback logic, pass prior promise results as the fifth argument.
+/// The mock exposes them in vector order.
+///
+/// ```
+/// use near_parameters::RuntimeFeesConfig;
+/// use near_sdk::test_utils::VMContextBuilder;
+/// use near_sdk::{env, test_vm_config, testing_env, PromiseResult};
+///
+/// let response = b"ready";
+/// testing_env!(
+///     VMContextBuilder::new().build(),
+///     test_vm_config(),
+///     RuntimeFeesConfig::test(),
+///     Default::default(),
+///     vec![PromiseResult::Successful(response.to_vec()), PromiseResult::Failed],
+/// );
+///
+/// assert_eq!(env::promise_results_count(), 2);
+/// assert_eq!(env::promise_result_checked(0, 16).unwrap().as_slice(), response);
+/// assert!(env::promise_result_checked(1, 16).is_err());
+/// ```
+///
 /// [`MockedBlockchain`]: crate::mock::MockedBlockchain
 /// [`VMContext`]: crate::VMContext
 /// [`vm::Config`]: near_parameters::vm::Config
@@ -93,7 +115,32 @@ pub fn get_logs() -> Vec<String> {
     crate::mock::with_mocked_blockchain(|b| b.logs())
 }
 
-/// Accessing receipts created by the contract. Only available in unit tests.
+/// Returns a copy of the receipts created so far in the mock environment.
+///
+/// Use this to assert which accounts and actions your contract scheduled.
+/// The receipts are not executed by the mock. To test a callback separately,
+/// supply its results through [`testing_env!`].
+///
+/// # Examples
+///
+/// ```
+/// use near_sdk::mock::MockAction;
+/// use near_sdk::test_utils::{accounts, get_created_receipts, VMContextBuilder};
+/// use near_sdk::{testing_env, NearToken, Promise};
+///
+/// testing_env!(VMContextBuilder::new().build());
+/// let receiver = accounts(1);
+/// let amount = NearToken::from_yoctonear(1);
+/// Promise::new(receiver.clone()).transfer(amount).detach();
+///
+/// let receipts = get_created_receipts();
+/// assert_eq!(receipts.len(), 1);
+/// assert_eq!(receipts[0].receiver_id, receiver);
+/// assert!(matches!(
+///     receipts[0].actions.as_slice(),
+///     [MockAction::Transfer { deposit, .. }] if *deposit == amount
+/// ));
+/// ```
 pub fn get_created_receipts() -> Vec<Receipt> {
     crate::mock::with_mocked_blockchain(|b| b.created_receipts())
 }
