@@ -482,7 +482,7 @@ where
         T: Clone + BorshDeserialize,
     {
         let entry = self.index.get_mut_inner(&value);
-        if entry.value_mut().is_some() {
+        if entry.value().is_some() {
             false
         } else {
             self.elements.push(value);
@@ -1013,5 +1013,15 @@ mod tests {
             assert!(set.insert(i), "re-insert of {} should succeed after drain", i);
         }
         assert_eq!(set.len(), 5);
+    }
+
+    #[test]
+    fn test_insert_existing_does_not_mark_index_modified() {
+        let mut set = IterableSet::new(b"t");
+        assert!(set.insert(1u8));
+        set.flush();
+
+        assert!(!set.insert(1));
+        assert!(!set.index.get_mut_inner(&1).is_modified());
     }
 }
