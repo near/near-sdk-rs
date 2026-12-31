@@ -138,7 +138,7 @@ impl Visitor {
 
         match self.kind {
             Call | View => {
-                self.parsed_data.receiver = Some(receiver.clone());
+                self.parsed_data.receiver = Some(shorthand_receiver(receiver));
                 Ok(())
             }
             Init => {
@@ -221,7 +221,7 @@ fn is_init(attributes: &[Attribute]) -> bool {
 
 fn is_view(sig: &Signature) -> bool {
     let receiver_opt = sig.inputs.iter().find_map(|arg| match arg {
-        FnArg::Receiver(r) => Some(r),
+        FnArg::Receiver(r) => Some(shorthand_receiver(r)),
         _ => None,
     });
 
@@ -229,6 +229,20 @@ fn is_view(sig: &Signature) -> bool {
         Some(receiver) => receiver.reference.is_none() || receiver.mutability.is_none(),
         None => true,
     }
+}
+
+/// Turns `self: &Self` and `self: &mut Self` into `&self` and `&mut self`. `syn` fills
+/// [`Receiver::reference`] only for the short form.
+fn shorthand_receiver(receiver: &Receiver) -> Receiver {
+    let mut receiver = receiver.clone();
+    if receiver.colon_token.is_some()
+        && let Type::Reference(ty) = receiver.ty.as_ref()
+    {
+        receiver.reference = Some((ty.and_token, ty.lifetime.clone()));
+        receiver.mutability = ty.mutability;
+        receiver.colon_token = None;
+    }
+    receiver
 }
 
 fn parse_return_kind(typ: &Type, handles_result: ResultHandling) -> syn::Result<ReturnKind> {
@@ -257,6 +271,43 @@ fn parse_return_kind(typ: &Type, handles_result: ResultHandling) -> syn::Result<
             } else {
                 Ok(ReturnKind::General(typ.clone()))
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::core_impl::{ImplItemMethodInfo, MethodKind};
+    use syn::{ImplItemFn, parse_quote};
+
+    fn info(mut method: ImplItemFn) -> ImplItemMethodInfo {
+        ImplItemMethodInfo::new(&mut method, None, parse_quote!(Hello)).unwrap().unwrap()
+    }
+
+    #[test]
+    fn typed_mut_ref_receiver_is_same_as_mut_self() {
+        let short = info(parse_quote! { #[payable] pub fn method(&mut self, k: u64) { } });
+        for typed in [
+            parse_quote! { #[payable] pub fn method(self: &mut Self, k: u64) { } },
+            parse_quote! { #[payable] pub fn method(self: &mut Hello, k: u64) { } },
+            parse_quote! { #[payable] pub fn method(mut self: &mut Self, k: u64) { } },
+        ] {
+            let typed = info(typed);
+            assert!(matches!(typed.attr_signature_info.method_kind, MethodKind::Call(_)));
+            assert_eq!(typed.method_wrapper().to_string(), short.method_wrapper().to_string());
+        }
+    }
+
+    #[test]
+    fn typed_ref_receiver_is_same_as_ref_self() {
+        let short = info(parse_quote! { pub fn method(&self) -> u64 { } });
+        for typed in [
+            parse_quote! { pub fn method(self: &Self) -> u64 { } },
+            parse_quote! { pub fn method(mut self: &Self) -> u64 { } },
+        ] {
+            let typed = info(typed);
+            assert!(matches!(typed.attr_signature_info.method_kind, MethodKind::View(_)));
+            assert_eq!(typed.method_wrapper().to_string(), short.method_wrapper().to_string());
         }
     }
 }
