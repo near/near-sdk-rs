@@ -335,7 +335,10 @@ where
         K: Borrow<Q>,
         Q: BorshSerialize + ToOwned<Owned = K>,
     {
-        self.get_mut_inner(k).value_mut().as_mut()
+        let entry = self.get_mut_inner(k);
+        // Don't mark a missing key as modified, or the next flush removes it from storage again.
+        entry.value().as_ref()?;
+        entry.value_mut().as_mut()
     }
 
     /// Inserts a key-value pair into the map.
@@ -758,6 +761,28 @@ mod tests {
 
         // New map can now load the value
         assert_eq!(dup_map[&5], 8);
+    }
+
+    #[test]
+    fn test_get_mut_missing_key_is_not_modified() {
+        let mut map = LookupMap::<u8, u8>::new(b"m");
+
+        assert_eq!(map.get_mut(&1), None);
+        assert!(!map.get_mut_inner(&1).is_modified());
+    }
+
+    #[test]
+    fn test_get_mut_after_remove_keeps_removal() {
+        let mut map = LookupMap::new(b"m");
+        map.insert(1u8, 2u8);
+        map.flush();
+
+        assert_eq!(map.remove(&1), Some(2));
+        assert_eq!(map.get_mut(&1), None);
+        drop(map);
+
+        let map = LookupMap::<u8, u8>::new(b"m");
+        assert_eq!(map.get(&1), None);
     }
 
     #[derive(Arbitrary, Debug)]
