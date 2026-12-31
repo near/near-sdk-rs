@@ -88,6 +88,8 @@
 //!
 //! [BLS12-381]: https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-pairing-friendly-curves
 //! [NEP-488]: https://github.com/near/NEPs/blob/master/neps/nep-0488.md
+#![allow(deprecated)]
+
 use crate::env::{panic_str, read_register};
 use crate::environment::env::{ATOMIC_OP_REGISTER, expect_register, read_register_fixed};
 use hex_literal::hex;

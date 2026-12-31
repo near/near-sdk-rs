@@ -1,0 +1,29 @@
+error: use of deprecated function `near_sdk::env::alt_bn128_pairing_check`: BN254 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography
+ --> compilation_tests/pairing_deprecated.rs:4:20
+  |
+4 |     near_sdk::env::alt_bn128_pairing_check([]);
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^
+  |
+note: the lint level is defined here
+ --> compilation_tests/pairing_deprecated.rs:1:9
+  |
+1 | #![deny(deprecated)]
+  |         ^^^^^^^^^^
+
+error: use of deprecated function `near_sdk::env::bls12381_pairing_check`: BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography
+ --> compilation_tests/pairing_deprecated.rs:5:20
+  |
+5 |     near_sdk::env::bls12381_pairing_check([]);
+  |                    ^^^^^^^^^^^^^^^^^^^^^^
+
+error: use of deprecated function `near_sdk::bls12381::pairing_check`: BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography
+ --> compilation_tests/pairing_deprecated.rs:6:33
+  |
+6 |     let _ = near_sdk::bls12381::pairing_check(&[]);
+  |                                 ^^^^^^^^^^^^^
+
+error: use of deprecated function `near_sdk::near_sys::bls12381_pairing_check`: BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography
+ --> compilation_tests/pairing_deprecated.rs:7:29
+  |
+7 |     unsafe { near_sdk::sys::bls12381_pairing_check(0, 0) };
+  |                             ^^^^^^^^^^^^^^^^^^^^^^
