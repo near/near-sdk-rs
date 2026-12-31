@@ -1014,10 +1014,13 @@ pub fn ml_dsa_verify(
 
 /// Compute alt_bn128 g1 multiexp.
 ///
-/// `alt_bn128` is a specific curve from the Barreto-Naehrig(BN) family. It is particularly
-/// well-suited for ZK proofs.
+/// `alt_bn128` is a specific curve from the Barreto-Naehrig(BN) family.
 ///
 /// See also: [EIP-196](https://eips.ethereum.org/EIPS/eip-196)
+#[deprecated(
+    note = "BN254 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+)]
+#[allow(deprecated)]
 pub fn alt_bn128_g1_multiexp(value: impl AsRef<[u8]>) -> Vec<u8> {
     let value = value.as_ref();
     unsafe {
@@ -1028,10 +1031,13 @@ pub fn alt_bn128_g1_multiexp(value: impl AsRef<[u8]>) -> Vec<u8> {
 
 /// Compute alt_bn128 g1 sum.
 ///
-/// `alt_bn128` is a specific curve from the Barreto-Naehrig(BN) family. It is particularly
-/// well-suited for ZK proofs.
+/// `alt_bn128` is a specific curve from the Barreto-Naehrig(BN) family.
 ///
 /// See also: [EIP-196](https://eips.ethereum.org/EIPS/eip-196)
+#[deprecated(
+    note = "BN254 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+)]
+#[allow(deprecated)]
 pub fn alt_bn128_g1_sum(value: impl AsRef<[u8]>) -> Vec<u8> {
     let value = value.as_ref();
     unsafe {
@@ -1041,10 +1047,13 @@ pub fn alt_bn128_g1_sum(value: impl AsRef<[u8]>) -> Vec<u8> {
 }
 /// Compute pairing check
 ///
-/// `alt_bn128` is a specific curve from the Barreto-Naehrig(BN) family. It is particularly
-/// well-suited for ZK proofs.
+/// `alt_bn128` is a specific curve from the Barreto-Naehrig(BN) family.
 ///
 /// See also: [EIP-197](https://eips.ethereum.org/EIPS/eip-197)
+#[deprecated(
+    note = "BN254 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+)]
+#[allow(deprecated)]
 pub fn alt_bn128_pairing_check(value: impl AsRef<[u8]>) -> bool {
     let value = value.as_ref();
     unsafe { sys::alt_bn128_pairing_check(value.len() as _, value.as_ptr() as _) == 1 }
@@ -1082,6 +1091,10 @@ fn bls12381_register_result(status: u64) -> Option<Vec<u8>> {
 /// See also: [IETF draft-irtf-cfrg-pairing-friendly-curves](https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-pairing-friendly-curves)
 ///
 /// [NEP-488]: https://github.com/near/NEPs/blob/master/neps/nep-0488.md
+#[deprecated(
+    note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+)]
+#[allow(deprecated)]
 pub fn bls12381_p1_sum(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
     let value = value.as_ref();
     let status =
@@ -1101,6 +1114,10 @@ pub fn bls12381_p1_sum(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
 /// outside `G2`.
 ///
 /// [NEP-488]: https://github.com/near/NEPs/blob/master/neps/nep-0488.md
+#[deprecated(
+    note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+)]
+#[allow(deprecated)]
 pub fn bls12381_p2_sum(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
     let value = value.as_ref();
     let status =
@@ -1113,6 +1130,10 @@ pub fn bls12381_p2_sum(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
 /// Returns the 96-byte encoded result, or [`None`] if the host rejected the input because a point
 /// is not on the curve, is not in the `G1` subgroup, or is incorrectly encoded. An input length
 /// that is not a multiple of 128 aborts the contract execution.
+#[deprecated(
+    note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+)]
+#[allow(deprecated)]
 pub fn bls12381_g1_multiexp(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
     let value = value.as_ref();
     let status = unsafe {
@@ -1126,6 +1147,10 @@ pub fn bls12381_g1_multiexp(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
 /// Returns the 192-byte encoded result, or [`None`] if the host rejected the input because a point
 /// is not on the curve, is not in the `G2` subgroup, or is incorrectly encoded. An input length
 /// that is not a multiple of 224 aborts the contract execution.
+#[deprecated(
+    note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+)]
+#[allow(deprecated)]
 pub fn bls12381_g2_multiexp(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
     let value = value.as_ref();
     let status = unsafe {
@@ -1139,6 +1164,10 @@ pub fn bls12381_g2_multiexp(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
 /// Returns 96 bytes per input element, or [`None`] if the host rejected the input because an
 /// element is not a canonical Fp encoding. An input length that is not a multiple of 48 aborts the
 /// contract execution.
+#[deprecated(
+    note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+)]
+#[allow(deprecated)]
 pub fn bls12381_map_fp_to_g1(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
     let value = value.as_ref();
     let status = unsafe {
@@ -1152,6 +1181,10 @@ pub fn bls12381_map_fp_to_g1(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
 /// Returns 192 bytes per input element, or [`None`] if the host rejected the input because an
 /// element is not a canonical Fp2 encoding. An input length that is not a multiple of 96 aborts
 /// the contract execution.
+#[deprecated(
+    note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+)]
+#[allow(deprecated)]
 pub fn bls12381_map_fp2_to_g2(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
     let value = value.as_ref();
     let status = unsafe {
@@ -1166,6 +1199,10 @@ pub fn bls12381_map_fp2_to_g2(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
 /// [`None`] if the host rejected the input because a point is not on the curve, is not in the `G1`
 /// or `G2` subgroup, or is incorrectly encoded. An input length that is not a multiple of 288
 /// aborts the contract execution.
+#[deprecated(
+    note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+)]
+#[allow(deprecated)]
 pub fn bls12381_pairing_check(value: impl AsRef<[u8]>) -> Option<bool> {
     let value = value.as_ref();
     match unsafe { sys::bls12381_pairing_check(value.len() as _, value.as_ptr() as _) } {
@@ -1186,6 +1223,10 @@ pub fn bls12381_pairing_check(value: impl AsRef<[u8]>) -> Option<bool> {
 /// subgroup membership must check it themselves.
 ///
 /// [NEP-488]: https://github.com/near/NEPs/blob/master/neps/nep-0488.md
+#[deprecated(
+    note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+)]
+#[allow(deprecated)]
 pub fn bls12381_p1_decompress(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
     let value = value.as_ref();
     let status = unsafe {
@@ -1205,6 +1246,10 @@ pub fn bls12381_p1_decompress(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
 /// subgroup membership must check it themselves.
 ///
 /// [NEP-488]: https://github.com/near/NEPs/blob/master/neps/nep-0488.md
+#[deprecated(
+    note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+)]
+#[allow(deprecated)]
 pub fn bls12381_p2_decompress(value: impl AsRef<[u8]>) -> Option<Vec<u8>> {
     let value = value.as_ref();
     let status = unsafe {
@@ -3097,6 +3142,7 @@ pub fn is_valid_account_id(account_id: &[u8]) -> bool {
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
 

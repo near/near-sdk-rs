@@ -323,21 +323,57 @@ unsafe extern "C-unwind" {
     // #############
     // # Alt BN128 #
     // #############
+    #[deprecated(
+        note = "BN254 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+    )]
     pub fn alt_bn128_g1_multiexp(value_len: u64, value_ptr: u64, register_id: u64);
+    #[deprecated(
+        note = "BN254 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+    )]
     pub fn alt_bn128_g1_sum(value_len: u64, value_ptr: u64, register_id: u64);
+    #[deprecated(
+        note = "BN254 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+    )]
     pub fn alt_bn128_pairing_check(value_len: u64, value_ptr: u64) -> u64;
 
     // #############
     // # BLS12-381 #
     // #############
+    #[deprecated(
+        note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+    )]
     pub fn bls12381_p1_sum(value_len: u64, value_ptr: u64, register_id: u64) -> u64;
+    #[deprecated(
+        note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+    )]
     pub fn bls12381_p2_sum(value_len: u64, value_ptr: u64, register_id: u64) -> u64;
+    #[deprecated(
+        note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+    )]
     pub fn bls12381_g1_multiexp(value_len: u64, value_ptr: u64, register_id: u64) -> u64;
+    #[deprecated(
+        note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+    )]
     pub fn bls12381_g2_multiexp(value_len: u64, value_ptr: u64, register_id: u64) -> u64;
+    #[deprecated(
+        note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+    )]
     pub fn bls12381_map_fp_to_g1(value_len: u64, value_ptr: u64, register_id: u64) -> u64;
+    #[deprecated(
+        note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+    )]
     pub fn bls12381_map_fp2_to_g2(value_len: u64, value_ptr: u64, register_id: u64) -> u64;
+    #[deprecated(
+        note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+    )]
     pub fn bls12381_pairing_check(value_len: u64, value_ptr: u64) -> u64;
+    #[deprecated(
+        note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+    )]
     pub fn bls12381_p1_decompress(value_len: u64, value_ptr: u64, register_id: u64) -> u64;
+    #[deprecated(
+        note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+    )]
     pub fn bls12381_p2_decompress(value_len: u64, value_ptr: u64, register_id: u64) -> u64;
 }
 

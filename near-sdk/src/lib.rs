@@ -1774,6 +1774,14 @@ pub mod universal_state_init;
 #[cfg(feature = "digest")]
 pub use near_digest as digest;
 
+// Not under `test`: the generated test harness names the tests in this module from the crate root,
+// where the lint cannot be allowed.
+#[cfg_attr(
+    not(test),
+    deprecated(
+        note = "BLS12-381 is a pairing curve, and NIST and NSA advise mitigating pairing-based cryptography immediately: https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography"
+    )
+)]
 pub mod bls12381;
 
 #[cfg(all(feature = "unit-testing", not(target_arch = "wasm32")))]
