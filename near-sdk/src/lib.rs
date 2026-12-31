@@ -1434,7 +1434,8 @@ compile_error!(
 ///        host function is called to signal callback computation error
 ///     3. otherwise, if the `promise_result` is [`Ok`], it's unwrapped and saved to a `data` variable
 ///     4. `data` is deserialized similar to that as usual (step **3**, [`#[near]` on mutating method](near#for-above-mutating-method-near-macro-defines-the-following-function)),
-///        and saved to `deserialized_n_promise` variable
+///        and saved to `deserialized_n_promise` variable. If the argument type is `()`, empty `data`
+///        (what a method with no return value replies) is accepted as is
 /// 3. counterpart of (step **7**, [`#[near]` on mutating method](near#for-above-mutating-method-near-macro-defines-the-following-function)):
 ///    original method is called `Contract::method(&mut state, deserialized_input_success.regular, deserialized_0_promise, deserialized_1_promise)`,
 ///    as defined in `#[near]` annotated impl block

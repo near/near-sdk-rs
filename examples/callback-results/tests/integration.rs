@@ -77,6 +77,20 @@ async fn test_a() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn test_call_unit() -> anyhow::Result<()> {
+    let (_node, alice, contract_id) = setup().await?;
+
+    // The call returns the callback's promise, so it fails if the callback panics.
+    alice
+        .transaction(&contract_id)
+        .add_action(FunctionCall::new("call_unit").gas(Gas::from_tgas(20)))
+        .await?
+        .result()?;
+
+    Ok(())
+}
+
 // `call_all_reverse` takes the callback results in a different argument order
 // and must report the same failures as `call_all`.
 #[test_case("call_all" ; "call_all")]
