@@ -24,6 +24,7 @@ fn compilation_tests() {
     t.pass("compilation_tests/function_error.rs");
     t.pass("compilation_tests/enum_near_bindgen.rs");
     t.pass("compilation_tests/schema_derive.rs");
+    t.pass("compilation_tests/schema_derive_generics.rs");
 
     if rustversion::cfg!(all(since(1.95), before(1.96))) && std::env::consts::OS == "linux" {
         // The compiler error output changes between rustc versions and platforms, so the snapshot
