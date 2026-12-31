@@ -30,6 +30,15 @@ impl Callback {
         require!(value > 0, "Value must be positive");
     }
 
+    /// `d` returns nothing, so its result reaches `callback_unwrap` with no bytes.
+    #[private]
+    pub fn handle_unit(#[callback_unwrap] _d: ()) {}
+
+    /// Calls function d and unwraps its empty result in `handle_unit`.
+    pub fn call_unit() -> Promise {
+        Self::ext_self().d(1).then(Self::ext_self().handle_unit())
+    }
+
     /// Calls function c with a value that will always succeed
     pub fn a() -> Promise {
         Self::ext_self().c(A_VALUE)

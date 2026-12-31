@@ -245,7 +245,12 @@ impl AttrSigInfo {
                 match &bindgen_ty {
                     BindgenArgType::Callback { ty: CallbackBindgenArgType::Arg, max_bytes } => {
                         let error_msg = format!("Callback computation {idx} was not successful");
-                        let invocation = deserialize_data(serializer_ty);
+                        let mut invocation = deserialize_data(serializer_ty);
+                        // A method with no return value replies with no bytes, which JSON cannot
+                        // decode as `()`.
+                        if matches!(ty, syn::Type::Tuple(tuple) if tuple.elems.is_empty()) {
+                            invocation = quote! { if !data.is_empty() { #invocation } };
+                        }
                         let max_bytes = max_bytes_or_unlimited(max_bytes);
                         quote! {
                             #acc
@@ -390,6 +395,20 @@ mod tests {
         let bounded = read("#[callback_result(max_bytes = 8)]");
         assert!(bounded.contains("promise_result_checked (0u64 , 8)"), "{bounded}");
         assert!(bounded.contains("if data . is_empty ()"), "{bounded}");
+    }
+
+    #[test]
+    fn unit_callback_unwrap_accepts_empty_reply() {
+        let read = |ty: &str| {
+            let method = format!("pub fn method(&self, #[callback_unwrap] x: {ty}) {{}}");
+            let hello = syn::parse_str("Hello").unwrap();
+            let info = ImplItemMethodInfo::new(&mut syn::parse_str(&method).unwrap(), None, hello);
+            info.unwrap().unwrap().attr_signature_info.callback_deserialization().to_string()
+        };
+        let unit = read("()");
+        assert!(unit.contains("if ! data . is_empty ()"), "{unit}");
+        let value = read("u8");
+        assert!(!value.contains("is_empty"), "{value}");
     }
 
     #[test]
