@@ -524,6 +524,8 @@ pub fn derive_near_schema(#[allow(unused)] input: TokenStream) -> TokenStream {
 
         let input_ident_proxy = quote::format_ident!("{}__NEAR_SCHEMA_PROXY", input_ident);
 
+        let (impl_generics, ty_generics, _) = generics.split_for_impl();
+
         let json_impl = if json_schema {
             let where_clause = get_where_clause(
                 &generics,
@@ -532,13 +534,13 @@ pub fn derive_near_schema(#[allow(unused)] input: TokenStream) -> TokenStream {
             );
             quote! {
                 #[automatically_derived]
-                impl #generics #near_sdk_crate::schemars::JsonSchema for #input_ident_proxy #generics #where_clause {
+                impl #impl_generics #near_sdk_crate::schemars::JsonSchema for #input_ident_proxy #ty_generics #where_clause {
                     fn schema_name() -> ::std::string::String {
-                        <#input_ident #generics as #near_sdk_crate::schemars::JsonSchema>::schema_name()
+                        <#input_ident #ty_generics as #near_sdk_crate::schemars::JsonSchema>::schema_name()
                     }
 
                     fn json_schema(r#gen: &mut #near_sdk_crate::schemars::r#gen::SchemaGenerator) -> #near_sdk_crate::schemars::schema::Schema {
-                        <#input_ident #generics as #near_sdk_crate::schemars::JsonSchema>::json_schema(r#gen)
+                        <#input_ident #ty_generics as #near_sdk_crate::schemars::JsonSchema>::json_schema(r#gen)
                     }
                 }
             }
@@ -554,9 +556,9 @@ pub fn derive_near_schema(#[allow(unused)] input: TokenStream) -> TokenStream {
             );
             quote! {
                 #[automatically_derived]
-                impl #generics #near_sdk_crate::borsh::BorshSchema for #input_ident_proxy #generics #where_clause {
+                impl #impl_generics #near_sdk_crate::borsh::BorshSchema for #input_ident_proxy #ty_generics #where_clause {
                     fn declaration() -> #near_sdk_crate::borsh::schema::Declaration {
-                        <#input_ident #generics as #near_sdk_crate::borsh::BorshSchema>::declaration()
+                        <#input_ident #ty_generics as #near_sdk_crate::borsh::BorshSchema>::declaration()
                     }
 
                     fn add_definitions_recursively(
@@ -565,7 +567,7 @@ pub fn derive_near_schema(#[allow(unused)] input: TokenStream) -> TokenStream {
                             #near_sdk_crate::borsh::schema::Definition
                         >,
                     ) {
-                        <#input_ident #generics as #near_sdk_crate::borsh::BorshSchema>::add_definitions_recursively(definitions);
+                        <#input_ident #ty_generics as #near_sdk_crate::borsh::BorshSchema>::add_definitions_recursively(definitions);
                     }
                 }
             }
@@ -576,8 +578,8 @@ pub fn derive_near_schema(#[allow(unused)] input: TokenStream) -> TokenStream {
         TokenStream::from(quote! {
             #[cfg(not(target_arch = "wasm32"))]
             const _: () = {
-                #[allow(non_camel_case_types)]
-                type #input_ident_proxy #generics = #input_ident #generics;
+                #[allow(non_camel_case_types, type_alias_bounds)]
+                type #input_ident_proxy #impl_generics = #input_ident #ty_generics;
                 {
                     #derive
                     #[allow(dead_code)]
