@@ -26,6 +26,7 @@ pub struct Base64VecU8(
             deserialize_with = "base64_bytes::deserialize"
         )
     )]
+    #[cfg_attr(feature = "schemars-v0_8", schemars(with = "String"))]
     pub Vec<u8>,
 );
 
@@ -112,5 +113,13 @@ mod tests {
         assert_eq!(a_str, String::from("\"ZHkfFAAXIA==\""));
         let a_deser: Base64VecU8 = serde_json::from_str(&a_str).unwrap();
         assert_eq!(a_deser.0, a);
+    }
+
+    #[cfg(feature = "schemars-v0_8")]
+    #[test]
+    fn test_json_schema_is_string() {
+        let schema = schemars_v0_8::schema_for!(Base64VecU8);
+        let schema = serde_json::to_value(&schema).unwrap();
+        assert_eq!(schema["type"], "string", "{schema}");
     }
 }
