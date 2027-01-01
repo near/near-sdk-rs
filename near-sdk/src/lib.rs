@@ -1149,7 +1149,8 @@ compile_error!(
 /// #[near(contract_state)]
 /// #[derive(PanicOnDefault)]
 /// pub struct Wallet {
-///     public_key: [u8; 32],
+///     /// The key holder's ML-DSA-65 (FIPS 204) public key.
+///     public_key: [u8; 1952],
 ///     /// `None` until the first call, which only sets the floor.
 ///     nonce: Option<u64>,
 /// }
@@ -1159,9 +1160,9 @@ compile_error!(
 ///     pub fn __external_call(
 ///         &mut self,
 ///         #[serializer(borsh)] request: Vec<u8>,
-///         #[serializer(borsh)] signature: [u8; 64],
+///         #[serializer(borsh)] signature: [u8; 3309],
 ///     ) -> Option<Promise> {
-///         require!(env::ed25519_verify(&signature, &request, &self.public_key), "bad signature");
+///         require!(env::ml_dsa_verify(&signature, &request, &self.public_key), "bad signature");
 ///         let request: Request = near_sdk::borsh::from_slice(&request)
 ///             .unwrap_or_else(|_| env::panic_str("malformed request"));
 ///         require!(request.chain_id == env::chain_id(), "wrong chain");
