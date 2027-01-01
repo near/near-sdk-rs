@@ -16,7 +16,6 @@ near-sdk = { path = "../../near-sdk" }
 anyhow = "1.0"
 borsh = { version = "1", features = ["derive"] }
 cargo-near-build = "0.11.5"
-ed25519-dalek = "2"
 near-crypto = "0.39.0"
 near-jsonrpc-client = "0.24.0"
 near-jsonrpc-primitives = "0.39.0"

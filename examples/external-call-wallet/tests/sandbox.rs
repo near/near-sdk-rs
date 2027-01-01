@@ -4,8 +4,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use borsh::BorshSerialize;
-use ed25519_dalek::{Signer as _, SigningKey};
-use near_crypto::{InMemorySigner, SecretKey, Signer};
+use near_crypto::{InMemorySigner, KeyType, SecretKey, Signature, Signer};
 use near_jsonrpc_client::errors::{
     JsonRpcError, JsonRpcServerError, JsonRpcServerResponseStatusError,
 };
@@ -302,10 +301,16 @@ fn serde_json_from_slice<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> anyhow
 
 /// The arguments of `__external_call`, borsh-serialized in order: the signed request bytes, then
 /// the signature over them.
-fn payload(key: &SigningKey, request: &Request) -> Vec<u8> {
-    let request = borsh::to_vec(request).unwrap();
-    let signature = key.sign(&request).to_bytes();
-    borsh::to_vec(&(request, signature)).unwrap()
+fn payload(key: &SecretKey, request: &Request) -> Vec<u8> {
+    payload_signed_for(key, request, request)
+}
+
+/// Like `payload`, but the signature is over `signed`, not over the `request` it goes with.
+fn payload_signed_for(key: &SecretKey, signed: &Request, request: &Request) -> Vec<u8> {
+    let Signature::MLDSA65(signature) = key.sign(&borsh::to_vec(signed).unwrap()) else {
+        panic!("the wallet takes ML-DSA-65 signatures");
+    };
+    borsh::to_vec(&(borsh::to_vec(request).unwrap(), signature.0)).unwrap()
 }
 
 /// Prints each outcome of `outcome`, and returns the gas the first one (the run) burnt.
@@ -362,8 +367,8 @@ async fn external_calls_on_a_2_15_sandbox() -> anyhow::Result<()> {
     );
     let wallet_id: AccountId = "wallet.alice".parse()?;
     let bob_id: AccountId = "bob.alice".parse()?;
-    let key = SigningKey::from_bytes(&[7; 32]);
-    let other_key = SigningKey::from_bytes(&[8; 32]);
+    let key = SecretKey::from_seed(KeyType::MLDSA65, "key holder");
+    let other_key = SecretKey::from_seed(KeyType::MLDSA65, "someone else");
 
     // Bob receives the transfers.
     let outcome = env
@@ -381,7 +386,7 @@ async fn external_calls_on_a_2_15_sandbox() -> anyhow::Result<()> {
     // The wallet holds the key holder's public key, and has no access key of its own.
     let wasm = build_contract().await?;
     let init_args = serde_json::to_vec(&serde_json::json!({
-        "public_key": key.verifying_key().to_bytes(),
+        "public_key": key.public_key(),
     }))?;
     let outcome = env
         .send_tx(
@@ -463,6 +468,11 @@ async fn external_calls_on_a_2_15_sandbox() -> anyhow::Result<()> {
     // A bad signature is refused, and nobody pays.
     let bad_signature = payload(&other_key, &request(nonce + 1, NEAR));
     env.assert_refused("bad signature", &wallet_id, bad_signature, "bad signature", None).await?;
+
+    // So is a request that was changed after it was signed.
+    let changed =
+        payload_signed_for(&key, &request(nonce + 1, NEAR), &request(nonce + 1, 2 * NEAR));
+    env.assert_refused("changed request", &wallet_id, changed, "bad signature", None).await?;
 
     // Resending the accepted call is refused by the nonce check.
     let original = Some(accepted_id);
