@@ -113,6 +113,7 @@ pub fn near(attr: TokenStream, item: TokenStream) -> TokenStream {
     };
 
     let mut has_borsh = false;
+    let mut has_borsh_crate = false;
     let mut has_json = false;
 
     let mut borsh_attr = quote! {};
@@ -122,9 +123,9 @@ pub fn near(attr: TokenStream, item: TokenStream) -> TokenStream {
         Some(serializers) => {
             let attr2 = serializers.clone();
 
-            attr2.vec.iter().for_each(|old_expr| {
-                let new_expr = &mut old_expr.clone();
-                match &mut *new_expr {
+            for old_expr in attr2.vec.iter() {
+                let mut new_expr = old_expr.clone();
+                match &mut new_expr {
                     Expr::Call(call_expr) => {
                         if let Expr::Path(path) = &mut *call_expr.func
                             && let Some(ident) = path.path.get_ident()
@@ -133,28 +134,45 @@ pub fn near(attr: TokenStream, item: TokenStream) -> TokenStream {
                                 has_json = true;
                                 path.path = syn::Path::from(Ident::new("serde", Span::call_site()));
                                 json_attr.extend(quote! {#[#new_expr]});
-                                return;
                             } else if *ident == "borsh" {
                                 has_borsh = true;
-                                call_expr.args.push(parse_quote! {crate=#string_borsh_crate});
+                                has_borsh_crate |= call_expr.args.iter().any(|arg| {
+                                    matches!(
+                                        arg,
+                                        Expr::Assign(assign)
+                                            if matches!(&*assign.left, Expr::Path(p) if p.path.is_ident("crate"))
+                                    )
+                                });
+                                borsh_attr.extend(quote! {#[#new_expr]});
+                            } else {
+                                return TokenStream::from(
+                                    syn::Error::new_spanned(
+                                        ident,
+                                        format!(
+                                            "Unsupported serializer `{ident}`; expected `borsh` or `json`"
+                                        ),
+                                    )
+                                    .to_compile_error(),
+                                );
                             }
                         }
-                        borsh_attr = quote! {#[#new_expr]};
                     }
                     Expr::Path(path_expr) => {
                         if let Some(ident) = path_expr.path.get_ident() {
                             if *ident == "json" {
                                 has_json = true;
-                            }
-                            if *ident == "borsh" {
+                            } else if *ident == "borsh" {
                                 has_borsh = true;
-                                borsh_attr = quote! {#[borsh(crate=#string_borsh_crate)]};
                             }
                         }
                     }
                     _ => {}
                 }
-            });
+            }
+
+            if has_borsh && !has_borsh_crate {
+                borsh_attr.extend(quote! {#[borsh(crate=#string_borsh_crate)]});
+            }
         }
         None => {
             has_borsh = true;
